@@ -27,3 +27,6 @@ Thumbs.db
 # Local tool output and settings
 graphify-out/
 .claude/settings.local.json
+
+# Local issue tracker (docs/agents/issue-tracker.md)
+.scratch/
