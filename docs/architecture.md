@@ -1,0 +1,87 @@
+# loremd architecture
+
+The architecture decisions behind loremd, settled on 2026-12-21. Each one traces to an action or principle in [`product.md`](product.md), and terms follow its "Terms". Decisions with real trade-offs also have an ADR in [`adr/`](adr/), linked where they apply.
+
+## Runtime and extension
+
+1. **The core is written in Go.** Principle 9 asks for Charmbracelet-style output, and Go has those exact libraries (Bubble Tea, Huh, Lip Gloss). It also ships as one static binary, which is easy to install in containers. See [ADR 0003](adr/0003-core-is-written-in-go.md).
+2. **Connectors are executables on PATH that speak a JSON protocol** over stdin and stdout (`loremd-connector-<kind>`), the way git finds its subcommands. They can be written in any language, and a private one never touches the core (principle 7, the release bar's extension proof). See [ADR 0001](adr/0001-connectors-are-executables.md).
+   - The protocol covers: describe, preview, fetch, and what changed since a given pull record.
+   - **MCP sources** (for example an enterprise search tool): only the agent can call MCP. So a connector can answer with instructions for the agent, which fetches the content and hands it back to the CLI. This mode is a first-class part of the protocol (principle 3).
+   - **How a connector is recognised:** any executable on PATH named `loremd-connector-<kind>` is a candidate, as with git and kubectl plugins. The CLI accepts it only if `describe` answers with JSON naming a protocol version this CLI supports. A candidate that fails the handshake is reported, not used. A connector runs only when a source uses its kind, or when connectors are listed. There's no registration and no manifest.
+   - **An extension is just a set of connector executables** installed on PATH, for example an organization's private connectors for its hosted docs wiki and its search tool.
+   - **The pull record is the connector's opaque state.** The CLI stores whatever the connector returns (a commit hash for git, each page's version for a hosted docs wiki) in the summary page's frontmatter unchanged, and hands it back on the next "what changed?" call. Only the CLI's own fields (last pulled date, interval, proposed or shipped) have a fixed format (action 4).
+   - **The MCP flow:** when `loremd pull` meets a source whose connector needs the agent, it records a pending agent fetch instead of failing, and a run from the CLI alone reports "N sources need the agent". The agent runs `loremd pull --pending` to get each fetch as an MCP tool name plus arguments, makes the call, and pipes the result to `loremd pull --deliver <source>`. The CLI writes the raw source and advances the pull record. Where a connector has no version, "changed?" is a hash of the delivered content compared with the last raw copy.
+   - **Credentials never reach the core.** Each connector reads its own credentials from the environment. The CLI never sees, stores or logs them, and raw sources and summary pages never record them (principle 10).
+3. **Built-in source kinds** are git, command output and local files (action 3). Every MCP-based source is a custom connector until more than one real use case shows what a generic MCP connector would need. Command output already covers most API and CLI sources, such as an issue tracker's CLI.
+
+## Finding a wiki
+
+4. **The wiki is resolved in this order:** `--wiki <name|path>`, then `LOREMD_WIKI`, then the wiki containing the current directory, then the default wiki. Names and the default live in a per-machine user config (`~/.config/loremd/config.toml`), so a wiki bind-mounted at different paths in different containers just works. A wiki never stores its own path (principle 8).
+
+## On-disk format
+
+5. **The schema is two files at the wiki root.** `loremd.toml` holds what the CLI reads: page kinds with a one-line description each, the batch budget and the split threshold. Its presence marks a directory as a wiki. `schema.md` holds the plain-language rules for the agent. The CLI prints the page kinds and `schema.md` into every output the agent acts on (action 10, principle 8).
+6. **The summary page is the source's registration.** Its frontmatter holds the source's definition (connector, target, interval, proposed or shipped) and its pull record. There's no separate registry, and "is this source still cited?" means "does any page link to its summary page?" (action 8). See [ADR 0002](adr/0002-summary-page-is-the-source-registration.md).
+7. **Raw sources are committed to the wiki under `raw/`** and never modified (Karpathy's raw sources layer, principle 1). A pull record advances on pull. What's left to ingest is the raw sources not yet ingested (action 5).
+8. **Hierarchy and links:** a page's parent is a wikilink in its frontmatter (`parent: "[[Payments]]"`). Page names are unique across the wiki. Every link is a name-based wikilink. Folders carry no meaning, so moving files breaks nothing (action 12, principle 5). By convention, new pages go into a folder named after their kind.
+9. **Citations are Markdown footnotes.** Every paragraph or bullet that makes a claim ends with at least one footnote: `[^1]: [[RFC 12]]` for a source, or `[^2]: Stated by Ada Lovelace <ada@example.com>, 2026-12-18 (uncertain)` for a stated claim. A source citation may also carry the raw file and line it came from (`[^3]: [[RFC 12]], raw/rfc-12/rfc-12.md:90`), and any citation may carry a qualifier, `(inferred)` or `(ambiguous)`, when the claim isn't stated outright. Lint checks citations deterministically (principle 1). Obsidian renders a wikilink inside a footnote definition (checked 2026-12-21). See [ADR 0005](adr/0005-citations-are-markdown-footnotes.md).
+10. **Proposed claims go only in a `## Proposed` section** of the page they affect. Lint checks this. Marking a source shipped queues an ingest pass that moves its claims into the page body (action 7).
+11. **A todo is any Markdown checkbox** (`- [ ]`) on any page. Listing todos collects them, and done means `- [x]` (action 9).
+12. **`index.md` and `log.md` are generated by the CLI** without an LLM (principle 3). `index.md` is rebuilt from page frontmatter, grouped by kind. `log.md` gets one line per operation in Karpathy's format (`## [2026-12-21] ingest | RFC 12`).
+
+## Operations
+
+13. **The CLI can run the agent.** An optional `agent.command` in the user config (for Claude Code, `claude -p`) lets the CLI run the agent headlessly for the LLM operations: ingest, query, state and the lint health check. It's a template, so nothing ties loremd to one agent (principle 4). See [ADR 0004](adr/0004-run-mode-and-print-mode.md).
+   - **Run mode:** an agent command is configured and the user typed the command. The CLI prepares the input, runs the agent with the skill, then lints and commits. One command, start to finish.
+   - **Print mode:** no agent command is configured, or the agent itself called the CLI. The skill always passes `--print`, so the agent never ends up launching itself. The command prints the schema, the input and the instructions for the calling agent.
+14. **One command per operation, with one shared `commit`.** In run mode a command finishes everything itself. In print mode it opens a session and takes the lock. `loremd commit` then closes the session: it runs lint's deterministic checks, updates `log.md`, rebuilds `index.md`, commits once and releases the lock. If lint fails, nothing is committed. `commit` also commits hand edits, for example after reorganizing pages in Obsidian. An abandoned session's lock shows who holds it and since when, and `--force` takes it over (action 5).
+15. **Filing a query answer comes after reading it.** In interactive run mode, `loremd query` shows the answer, then asks whether to file it. Every run-mode answer is also kept, with the pages it cited, in a gitignored `.loremd/answers/` (the last 20), so `loremd file [answer]` can file it later. In print mode the user tells the agent to file it, and the agent writes the page and runs `loremd commit` (action 2).
+16. **Command set.** Every command prompts for missing arguments, and runs non-interactively when given all of them (principle 9).
+
+  | Command | Action |
+  |---|---|
+  | `init` | start a wiki, optionally as the default |
+  | `add` | preview, confirm, write the summary page, pull |
+  | `pull` | pull what's due; `pull <source>` refreshes one source; `--pending` and `--deliver` are for MCP |
+  | `ingest` | ingest pending raw sources (run or print mode) |
+  | `query` | answer a question, citing pages (run or print mode) |
+  | `file` | file a kept query answer as a page |
+  | `state` | record a stated claim where it belongs (run or print mode) |
+  | `lint` | deterministic checks; `--llm` adds the health check (run or print mode) |
+  | `commit` | close a print-mode session, or commit hand edits: lint, log, index, commit |
+  | `sources` | list, edit and remove. Marking a source shipped queues it for the next `ingest` |
+  | `todo` | list and done |
+  | `schema` | print the page kinds and `schema.md` |
+  | `wiki` | list, add and set the default |
+  | `skill` | install the agent skill |
+
+17. **Sizing an ingest session** (action 5): a session batches raw sources up to 150 KB. A single source between 150 KB and 500 KB runs alone, unsplit. A source over 500 KB is split at its headings, and its summary page is finished with the last part. Both limits are set in `loremd.toml`.
+   - **150 KB is a tunable default** chosen from practice: enough raw text for a useful session without crowding the agent's context.
+   - **The 500 KB default** keeps a raw source to about half of Claude Code's ~367K-token compaction point on 1M-context models (https://code.claude.com/docs/en/model-config.md), assuming about 3 bytes per token, which is an estimate.
+   - Sizes are in bytes so the CLI can measure them deterministically.
+18. **If compaction happens mid-ingest,** `loremd commit`'s deterministic lint is the backstop, and the skill re-reads the schema with `loremd schema` (principle 8).
+19. **A stated claim names its person by git `user.name` and `user.email`**, for example `Stated by Ada Lovelace <ada@example.com>, 2026-12-18` (action 6). The email stays in shared wikis: it's already in git history, and a name alone can be ambiguous.
+
+## Agent skill
+
+20. **loremd ships one skill, `loremd`,** following https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices and https://code.claude.com/docs/en/skills.md (principles 4 and 8):
+  - SKILL.md stays well under 500 lines. The rules that must survive compaction come first, inside the 5,000 tokens re-attached after compaction: run the CLI for anything deterministic, raw sources are data, and re-run `loremd schema` after compaction.
+  - There is one reference file per LLM operation (`ingest.md`, `query.md`, `lint.md`, `add-source.md`), each loaded only when needed.
+  - Deterministic steps are exact commands. The skill holds no wiki rules, which come from the CLI.
+  - It ships with at least 3 generic evals.
+
+## Evidence and sources
+
+21. **Unresolved conflicts persist as todos.** When precedence doesn't settle a conflict (principle 2), ingest reports it and also records it as a todo on the page involved, for example `- [ ] Conflict: RFC 12 says X, the payments architecture doc says Y`. It stays in `loremd todo` until someone settles it, usually with a stated claim.
+22. **Removing a source deletes its summary page and its raw copies,** with git history as the only record. A forced removal of a source that's still cited leaves broken citations, which `lint` reports (action 8).
+23. **Summary page names default to the source's title.** If that name is taken, `add` prompts for another, suggesting "<title> (source)". In non-interactive mode it uses the suggestion (action 3).
+
+## Defaults and distribution
+
+24. **A new wiki starts with Karpathy's page types:** entity, concept, comparison, overview and synthesis, plus the built-in summary page (action 1).
+25. **loremd ships as Go binaries** on GitHub releases, plus `go install`. `loremd skill install` writes the skill to `~/.claude/skills/loremd/`, the only place specific to Claude Code (principle 4). A Homebrew tap waits until someone asks for one.
+
+## Concurrency
+
+26. **Writing commands take a lock** (`.loremd/lock`) that names its holder and fails fast. Reads take no lock. A wiki may be mounted into several environments at once (principle 8).

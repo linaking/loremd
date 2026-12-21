@@ -60,7 +60,7 @@ loremd adds what the pattern leaves open: traceable citations, cheap refresh fro
 - **Sources are fetched by connectors.** git, command output and local files are built in. A new kind of source is a separate executable that speaks a small JSON protocol, written in any language, including sources reached through an MCP server. Private connectors stay private: there's nothing to fork. See [ADR 0001](docs/adr/0001-connectors-are-executables.md).
 - **The agent is Claude Code in v1.** The design isn't tied to it, so other agents can follow.
 
-The reasoning behind key design decisions is in [`docs/adr/`](docs/adr/).
+What loremd must do is in [`docs/product.md`](docs/product.md), and how it's built is in [`docs/architecture.md`](docs/architecture.md). The reasoning behind key design decisions is in [`docs/adr/`](docs/adr/).
 
 ## License
 
