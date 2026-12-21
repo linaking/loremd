@@ -21,7 +21,7 @@ loremd keeps a wiki of your domain that the LLM writes and keeps current, with t
 loremd implements Andrej Karpathy's [LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) pattern and uses his terms. His idea: instead of having an LLM re-read raw documents every time you ask a question, have it build and maintain a persistent wiki that compounds over time.
 
 The pattern has three layers:
-- **raw sources**: immutable copies of your documents;
+- **raw sources**: copies of your documents, which the LLM reads but never edits;
 - **pages**: the wiki the LLM writes;
 - **a schema**: how the wiki is organized.
 
@@ -34,7 +34,7 @@ loremd adds what the pattern leaves open: traceable citations, cheap refresh fro
 
 ## What you can do
 
-- **Add a source** by describing it, such as a folder of docs in a git repo, a command's output, or a local file. You see exactly what it would pull in before you confirm. Follow it on an interval, or pull it once.
+- **Add a source** by describing it, such as a folder of docs in a git repo, a command's output, or a local file. You see exactly what it would pull in before you confirm. Follow it on an interval, or pull it once. A command or local-file source runs only after you approve it on that machine, so a teammate's change or the agent can't run something you haven't seen.
 - **Keep current** with one request. It pulls whatever is due from every source. A source that fails is reported by name and retried next time, without stopping the rest.
 - **Ingest.** The LLM turns new material into pages, in bounded sessions so even a large backlog doesn't overflow its context. Each source gets one summary page that the other pages cite. Each session lands as one git commit, so you review changes the way you review code.
 - **Query** the wiki and get an answer that cites its pages. If the wiki can't answer, it says so. If the answer is good, file it back as a new page.
@@ -55,9 +55,9 @@ loremd adds what the pattern leaves open: traceable citations, cheap refresh fro
 
 ## Under the hood
 
-- **A wiki is a git repo:** the raw sources, the pages and the schema. There's no database and no hidden state.
+- **A wiki is a git repo:** the raw sources, the pages and the schema. There's no database, and nothing about the wiki lives outside it.
 - **The CLI is a single Go binary.**
-- **Sources are fetched by connectors.** git, command output and local files are built in. A new kind of source is a separate executable that speaks a small JSON protocol, written in any language, including sources reached through an MCP server. Private connectors stay private: there's nothing to fork. See [ADR 0001](docs/adr/0001-connectors-are-executables.md).
+- **Sources are fetched by connectors.** git, command output and local files are built in. A new kind of source is a separate executable that speaks a small JSON protocol, written in any language, including sources reached through an MCP server. Private connectors stay private: there's nothing to fork. See [ADR 0001](docs/adr/0001-connectors-are-executables.md) and [ADR 0006](docs/adr/0006-connector-protocol-v1.md).
 - **The agent is Claude Code in v1.** The design isn't tied to it, so other agents can follow.
 
 What loremd must do is in [`docs/product.md`](docs/product.md), and how it's built is in [`docs/architecture.md`](docs/architecture.md). The reasoning behind key design decisions is in [`docs/adr/`](docs/adr/).

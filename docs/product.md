@@ -49,11 +49,12 @@ One deliberate difference: Karpathy keeps the schema in an agent instruction fil
 3. **Add a source** by describing it. It can be a **followed source** (re-checked on an interval) or a **one-off source** (pulled once, refreshed only on request).
    - A source is as big as the user makes it: one document, a page tree or a folder.
    - Before anything is added, the user sees a preview of exactly what the source would pull, and confirms.
+   - A source that runs a command or copies local files runs only after a person approves it at a terminal, once per machine. Neither a teammate's pushed change nor the agent can approve it.
    - Example followed source: a folder of docs in a git repo, checked every 4 weeks.
    - Example one-off source: a code-analysis report generated in a project, such as a Graphify report.
 4. **Keep current.** One request **pulls** whatever is due into the raw sources: new or changed content from followed sources, plus one-offs not yet pulled. Unchanged content is skipped at no LLM cost. A failing source is reported by name and retried next time, without stopping the others.
 5. **Ingest** raw sources into pages. This is the LLM's main job.
-   - Raw sources are kept in the wiki and never modified, so any citation can be checked against the exact text that was ingested.
+   - Raw sources are kept in the wiki and never edited by hand or by the agent. A pull replaces them with the source's new content, and git history keeps every version that was ingested, so any citation can be checked against the exact text it came from.
    - Work happens in bounded sessions, so one session never reads more than the wiki's configured amount of raw source text. A large backlog is split into several sessions.
    - Each source gets one **summary page**: a summary, plus the pages that received its claims. Other pages cite summary pages.
    - Each session lands as one git change, described by what it did, and is recorded in `log.md`. Review happens through git (diffs, pull requests). There is no separate staging area.
@@ -80,12 +81,13 @@ One deliberate difference: Karpathy keeps the schema in an agent instruction fil
    - The user can do anything from the command line or by asking the agent, whichever they prefer.
    - When they ask the agent to do something that doesn't need an LLM, the agent runs the same command. It never redoes that work in its own non-deterministic way, so both paths give the same result.
    - In v1 the agent is Claude Code, but nothing in the design may tie loremd to one agent.
+   - One step is deliberately left out of the agent's path: approving a source that runs a command or copies local files (action 3). The agent can add such a source; a person approves it.
 5. **Structure follows the domain.**
    - Layered domains stay layered: pages form a hierarchy (a platform contains sub-platforms, which contain components), and that hierarchy doesn't depend on folders. Reorganizing is cheap.
    - Each wiki's schema defines its own page kinds, starting from a default set it can change.
    - loremd builds in only the kind its promises depend on: the summary page, which citations point to.
 6. **Plain files, any editor.**
-   - A wiki is a git repo of markdown (raw sources, pages and schema) plus a command-line tool. It has no database and no hidden state outside the repo.
+   - A wiki is a git repo of markdown (raw sources, pages and schema) plus a command-line tool. It has no database, and nothing about the wiki lives outside the repo. Only per-machine settings live outside it: wiki names, the agent command and source approvals.
    - Pages render correctly in Obsidian, which gives the best reading experience, but nothing requires Obsidian or any other editor.
    - The wiki outlives the tool.
 7. **Generic core, custom connectors.**
@@ -106,7 +108,7 @@ One deliberate difference: Karpathy keeps the schema in an agent instruction fil
 All of these must hold:
 
 - **Getting started:** a new user can install loremd and start a wiki from nothing, using only this repo's docs.
-- **Every action, both ways:** each of the 12 actions works from outside the wiki's directory as well as inside it, through the CLI and through Claude Code.
+- **Every action, both ways:** each of the 12 actions works from outside the wiki's directory as well as inside it, through the CLI and through Claude Code. The one exception is approving a command or local-file source, which only a person at a terminal can do.
 - **Credit:** the README credits Karpathy's LLM Wiki pattern and links the gist.
 - **Generic core:** the repo holds no organization-specific connectors, names or content.
 - **Extension proof:** a connector built outside this repo, the way any third party would build one, works without changes to the core.
@@ -119,7 +121,7 @@ All of these must hold:
 - **Agents other than Claude Code.** The design must leave room for them.
 - **Running actions from inside Obsidian.** Planned for v2.
 - **Tracking what the wiki doesn't know.** When it can't answer, the answer says so.
-- **Access control or approval inside loremd.** The git host decides who may change a wiki.
+- **Access control or approval inside loremd.** The git host decides who may change a wiki. (Approving a command or local-file source to run on your own machine is a safety check, not access control.)
 - **Schema shared across wikis.** For example, rules supplied by an extension. This may come later; in v1, each wiki holds its own schema.
 
 ## Terms
@@ -127,7 +129,7 @@ All of these must hold:
 Terms from Karpathy's LLM Wiki keep his meaning. Terms marked *(new)* are loremd's, for behaviors his pattern doesn't cover.
 
 - **Wiki:** the whole git repo: raw sources, pages and schema.
-- **Raw sources:** the immutable copies of pulled source content that pages are ingested from. Kept in the wiki, never modified.
+- **Raw sources:** the copies of pulled source content that pages are ingested from. Kept in the wiki and never edited; only a pull replaces them.
 - **Pages:** the LLM-written markdown files, Karpathy's wiki layer. Each page has a kind and, where it belongs in the hierarchy, a parent page.
 - **Schema:** a wiki's page kinds and its plain-language rules for how pages are written and how its operations behave.
 - **Ingest:** turn raw sources into new or updated pages. This needs an LLM.
@@ -138,7 +140,7 @@ Terms from Karpathy's LLM Wiki keep his meaning. Terms marked *(new)* are loremd
 - **Agent:** the LLM agent the user talks to (Claude Code in v1). loremd ships skills for it that call the CLI.
 - **Source:** something the user adds: one document, a page tree, a folder in a git repo, a command's output, a local file or an MCP call.
 - **Page kind** *(new)*: what a page is (for example entity, concept or decision). Defined in each wiki's schema, except the built-in summary page.
-- **Pull** *(new)*: copy whatever is due from sources into the raw sources. Connectors **fetch**; users pull.
+- **Pull** *(new)*: copy whatever is due from sources into the raw sources, done by each source's connector.
 - **Pull record** *(new)*: what a source's last pull returned, kept on its summary page, so the next pull fetches only what changed.
 - **Followed source / one-off source** *(new)*: a source re-pulled on an interval, or one pulled once and refreshed only on request.
 - **Stated claim** *(new)*: a claim whose source is a named person's word, with a date, optionally marked uncertain.
@@ -147,3 +149,4 @@ Terms from Karpathy's LLM Wiki keep his meaning. Terms marked *(new)* are loremd
 - **Extension** *(new)*: an installable package of connectors, for example an organization's private ones.
 - **Default wiki** *(new)*: the wiki that actions use when none is named. It's optional.
 - **Todo** *(new)*: a follow-up recorded on a page, listable across the wiki.
+- **Approval** *(new)*: a person's per-machine permission for one source that runs a command or copies local files.
