@@ -1,6 +1,6 @@
 # loremd architecture
 
-The architecture decisions behind loremd, settled on 2026-12-21. Each one traces to an action or principle in [`product.md`](product.md), and terms follow its "Terms". Decisions with real trade-offs also have an ADR in [`adr/`](adr/), linked where they apply.
+The architecture decisions behind loremd, settled on 2026-12-21. Each one traces to an action or principle in [`product.md`](product.md), and terms follow [`GLOSSARY.md`](../GLOSSARY.md). Decisions with real trade-offs also have an ADR in [`adr/`](adr/), linked where they apply.
 
 ## Runtime and extension
 
@@ -81,7 +81,7 @@ The architecture decisions behind loremd, settled on 2026-12-21. Each one traces
 
 ## Defaults and distribution
 
-24. **A new wiki starts with Karpathy's page types:** entity, concept, comparison, overview and synthesis, plus the built-in summary page (action 1).
+24. **A new wiki starts with Karpathy's page kinds:** entity, concept, comparison, overview and synthesis, plus the built-in summary page (action 1).
 25. **loremd ships as Go binaries** on GitHub releases, plus `go install`. `loremd skill install` writes the skill to `~/.claude/skills/loremd/SKILL.md`, the only place specific to Claude Code (principle 4). A Homebrew tap waits until someone asks for one.
 
 ## Concurrency

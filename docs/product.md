@@ -1,6 +1,6 @@
 # loremd product
 
-What loremd must do and for whom. How it's built is in [`architecture.md`](architecture.md), and every decision there traces back to an action or principle here. Terms in **bold** at first use are defined in "Terms" at the end.
+What loremd must do and for whom. How it's built is in [`architecture.md`](architecture.md), and every decision there traces back to an action or principle here. Terms in **bold** at first use are defined in [`GLOSSARY.md`](../GLOSSARY.md).
 
 loremd keeps an LLM-written wiki of a domain, built from raw sources spread across many systems, where every answer can be checked against its source. It pairs a plain-markdown wiki with a polished command-line tool and a thin layer for the **agent**. The agent is used only where judgment is needed.
 
@@ -19,7 +19,7 @@ Knowledge about a domain is scattered across wikis, repos, tickets, chat and peo
 loremd is an implementation of Andrej Karpathy's **LLM Wiki** pattern (https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f). This is core to what loremd is, not background:
 
 - **Its structure is Karpathy's.** There are three layers: **raw sources**, the wiki's **pages**, and the **schema**. There are three operations: **ingest**, **query** and **lint**. There are two special files: `index.md` and `log.md`.
-- **Its vocabulary is Karpathy's.** loremd uses his terms wherever his pattern covers a behavior. It coins a new term only for a behavior the pattern doesn't capture, such as followed sources or stated claims. "Terms" marks which terms are new.
+- **Its vocabulary is Karpathy's.** loremd uses his terms wherever his pattern covers a behavior. It coins a new term only for a behavior the pattern doesn't capture, such as followed sources or stated claims. The glossary marks which terms are new.
 - **It credits him.** The README names the pattern, links the gist, and says loremd implements it.
 
 What loremd adds to the pattern: traceable citations, cheap refresh from followed sources, honesty about evidence, and a real CLI.
@@ -126,27 +126,4 @@ All of these must hold:
 
 ## Terms
 
-Terms from Karpathy's LLM Wiki keep his meaning. Terms marked *(new)* are loremd's, for behaviors his pattern doesn't cover.
-
-- **Wiki:** the whole git repo: raw sources, pages and schema.
-- **Raw sources:** the copies of pulled source content that pages are ingested from. Kept in the wiki and never edited; only a pull replaces them.
-- **Pages:** the LLM-written markdown files, Karpathy's wiki layer. Each page has a kind and, where it belongs in the hierarchy, a parent page.
-- **Schema:** a wiki's page kinds and its plain-language rules for how pages are written and how its operations behave.
-- **Ingest:** turn raw sources into new or updated pages. This needs an LLM.
-- **Query:** ask the wiki a question and get an answer that cites pages.
-- **Lint:** check the wiki's health, deterministically where possible.
-- **Summary page:** the one page per source. It registers the source, records what was last pulled from it, summarizes it, and is what other pages cite.
-- **`index.md` / `log.md`:** the catalog of every page, and the append-only record of operations.
-- **Agent:** the LLM agent the user talks to (Claude Code in v1). loremd ships skills for it that call the CLI.
-- **Source:** something the user adds: one document, a page tree, a folder in a git repo, a command's output, a local file or an MCP call.
-- **Page kind** *(new)*: what a page is (for example entity, concept or decision). Defined in each wiki's schema, except the built-in summary page.
-- **Pull** *(new)*: copy whatever is due from sources into the raw sources, done by each source's connector.
-- **Pull record** *(new)*: what a source's last pull returned, kept on its summary page, so the next pull fetches only what changed.
-- **Followed source / one-off source** *(new)*: a source re-pulled on an interval, or one pulled once and refreshed only on request.
-- **Stated claim** *(new)*: a claim whose source is a named person's word, with a date, optionally marked uncertain.
-- **Proposed / shipped** *(new)*: a source's mark for whether it describes intended change or what exists.
-- **Connector** *(new)*: the code that knows how to fetch one kind of source.
-- **Extension** *(new)*: an installable package of connectors, for example an organization's private ones.
-- **Default wiki** *(new)*: the wiki that actions use when none is named. It's optional.
-- **Todo** *(new)*: a follow-up recorded on a page, listable across the wiki.
-- **Approval** *(new)*: a person's per-machine permission for one source that runs a command or copies local files.
+Terms are defined in [`GLOSSARY.md`](../GLOSSARY.md), which marks the ones loremd coined as *(new)*.

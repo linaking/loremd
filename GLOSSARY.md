@@ -1,0 +1,161 @@
+# loremd
+
+loremd keeps an LLM-written wiki of a domain, built from sources spread across many systems, where every claim can be traced back to where it came from. It implements Andrej Karpathy's [LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) pattern.
+
+Terms from Karpathy's pattern keep his meaning. Terms marked *(new)* are loremd's own, coined only for behaviors his pattern doesn't cover.
+
+## Language
+
+### The wiki
+
+**Wiki**:
+One git repo holding a domain's **raw sources**, **pages** and **schema**, and nothing about it lives outside that repo.
+_Avoid_: Vault, knowledge base, repo (when the wiki is meant)
+
+**Page**:
+An LLM-written markdown file in the **wiki**, part of Karpathy's wiki layer. Each page has a **page kind** and, optionally, a **parent page**.
+_Avoid_: Note, article, doc
+
+**Page kind** *(new)*:
+What a **page** is, for example entity, concept or decision. Each **wiki**'s **schema** defines its own page kinds, except the built-in **summary page**.
+_Avoid_: Page type, type, kind (on its own)
+
+**Parent page** *(new)*:
+The **page** another page sits under in the wiki's hierarchy. The hierarchy never depends on folders.
+_Avoid_: Folder, category
+
+**Schema**:
+A **wiki**'s **page kinds** plus its plain-language rules for how **pages** are written and how its operations behave. It belongs to that one wiki and applies to every action on it.
+_Avoid_: House rules, config, instructions
+
+**Summary page**:
+The one **page** per **source**. It registers that source, records its **pull record** and **ingest state**, summarizes it, and is the page other pages cite.
+_Avoid_: Source page, registry entry
+
+**`index.md`**:
+The catalog of every **page**, with a one-line summary each, grouped by **page kind**.
+_Avoid_: Table of contents, TOC
+
+**`log.md`**:
+The append-only record of every operation that changed the **wiki**.
+_Avoid_: Changelog, history
+
+**Todo** *(new)*:
+A follow-up recorded as a checkbox on the **page** it relates to, listable across the whole **wiki**. It is not a special kind of page.
+_Avoid_: Task, issue, action item
+
+**Default wiki** *(new)*:
+The **wiki** that actions use when none is named, set per machine. It's optional.
+_Avoid_: Current wiki, active wiki
+
+### Sources
+
+**Source**:
+Something a user adds for the **wiki** to learn from, such as one document, a page tree, a folder in a git repo, a command's output, a local file or an MCP call. It lives outside the wiki. Its copy inside the wiki is its **raw sources**.
+_Avoid_: Input, feed, document (when a source is meant)
+
+**Raw sources**:
+The copies of **pulled** content that **pages** are **ingested** from. They're kept in the **wiki** and never edited, and only a **pull** replaces them.
+_Avoid_: Cache, snapshot, mirror
+
+**Followed source** *(new)*:
+A **source** that's **pulled** again whenever its interval comes due.
+_Avoid_: Subscribed source, watched source, recurring source
+
+**One-off source** *(new)*:
+A **source** that's **pulled** once and refreshed only when a user asks.
+_Avoid_: Static source, manual source
+
+**Target** *(new)*:
+What a **source** points at, in its **connector**'s terms, for example a repo path, a command or a page ID.
+_Avoid_: URL, location, address
+
+**Source kind** *(new)*:
+The kind of thing a **source** is (git, command, file, or one a **connector** defines), which decides the connector that **pulls** it.
+_Avoid_: Source type, kind (on its own)
+
+**Connector** *(new)*:
+The code that knows how to **pull** one **source kind**.
+_Avoid_: Plugin, adapter, fetcher, integration
+
+**Extension** *(new)*:
+An installable set of **connectors**, for example an organization's private ones.
+_Avoid_: Plugin, add-on, package
+
+**Approval** *(new)*:
+A person's per-machine permission for one command or local-file **source** to run, given at a terminal for its exact **target**.
+_Avoid_: Trust, allow-listing, permission (on its own)
+
+### Operations
+
+**Pull** *(new)*:
+Copy whatever is due from **sources** into the **raw sources**, done by each source's **connector**.
+_Avoid_: Fetch, sync, refresh, import
+
+**Pull record** *(new)*:
+What a **source**'s last **pull** returned, kept on its **summary page**, so the next pull gets only what changed.
+_Avoid_: Cursor, checkpoint, sync state
+
+**Ingest**:
+Turn **raw sources** into new or updated **pages**. It needs an LLM.
+_Avoid_: Distill, process, import, compile
+
+**Ingest state** *(new)*:
+The record, kept on each **summary page**, of which of its **raw sources** have been **ingested** in their current form. Any other raw file is **pending**.
+_Avoid_: Queue, progress
+
+**Pending** *(new)*:
+Describes a raw file whose current content hasn't been **ingested** yet: it's new, it changed, or it was deleted upstream.
+_Avoid_: Unprocessed, dirty, stale
+
+**Session** *(new)*:
+One bounded run of an LLM operation that lands as a single commit. An **ingest** session reads no more raw text than the **wiki** allows, so a large backlog takes several sessions.
+_Avoid_: Job, run, batch
+
+**Query**:
+Ask the **wiki** a question and get an answer that cites **pages**. A good answer can be filed back as a new page.
+_Avoid_: Search, ask, lookup
+
+**Lint**:
+Check the **wiki**'s health. Some checks need no LLM, and the **health check** is the part that does.
+_Avoid_: Validate, audit, check (on its own)
+
+**Health check**:
+The LLM part of **lint**, which looks for contradictions, stale claims and missing cross-references.
+_Avoid_: LLM lint, review
+
+### Claims and evidence
+
+**Claim**:
+One statement a **page** makes about the domain. Every claim carries a **citation**.
+_Avoid_: Fact, assertion
+
+**Citation**:
+The reference that ties a **claim** to its **summary page** or to the person behind a **stated claim**. It can be marked inferred or ambiguous when the claim isn't stated outright.
+_Avoid_: Source (when the reference is meant), reference, footnote (when the concept is meant)
+
+**Stated claim** *(new)*:
+A **claim** whose source is a named person's word, with a date, optionally marked uncertain.
+_Avoid_: Assertion, manual claim, note
+
+**Proposed / shipped** *(new)*:
+A **source**'s mark for whether it describes an intended change or what already exists. Claims from a proposed source stay separate from the description of what exists until the source is marked shipped.
+_Avoid_: Draft / final, planned / done, status
+
+**Conflict** *(new)*:
+Two **claims** that disagree when precedence doesn't settle it: a **stated claim** outranks a written **source**, a newer stated claim outranks an older one, and newer content about what exists outranks older content. An unsettled conflict is reported to the user and recorded as a **todo**.
+_Avoid_: Contradiction (for an unsettled conflict), discrepancy
+
+### Running loremd
+
+**Agent**:
+The LLM agent a user talks to (Claude Code in v1). loremd gives it a skill that calls the CLI.
+_Avoid_: Assistant, bot, model
+
+**Run mode** *(new)*:
+The CLI runs the **agent** itself for an LLM operation, then **lints** and commits, all in one command.
+_Avoid_: Headless mode, auto mode
+
+**Print mode** *(new)*:
+The CLI prints the **schema**, input and instructions for an **agent** that's already running, which does the work and then closes the **session** with a commit.
+_Avoid_: Dry run, manual mode
