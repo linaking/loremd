@@ -4,11 +4,11 @@
 
 ### Issue tracker
 
-Issues live as local markdown files under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
+Issues live in GitHub Issues on `linaking/loremd`, managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
-The five default roles, recorded as a `Status:` line in each issue file. See `docs/agents/triage-labels.md`.
+The five default roles, applied as GitHub labels. See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 
