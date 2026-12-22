@@ -25,18 +25,6 @@ Or, with Go 1.27 or later:
 go install github.com/linaking/loremd@latest
 ```
 
-While this repo is private, both of those need a GitHub account with access to it. Sign in with `gh auth login`, then use one of these instead:
-
-```sh
-# the binary, with os and arch set as above
-gh release download -R linaking/loremd -p "loremd_${os}_${arch}.tar.gz" -O - | tar -xz -C ~/.local/bin loremd
-
-# or with Go; if GOPRIVATE is already set, add to it, separated by a comma
-gh auth setup-git
-go env -w GOPRIVATE=github.com/linaking/loremd
-go install github.com/linaking/loremd@latest
-```
-
 Check that `loremd --help` works. If the command isn't found, add `~/.local/bin` to your PATH (or `$(go env GOPATH)/bin`, after `go install`).
 
 Then teach Claude Code to use it:
