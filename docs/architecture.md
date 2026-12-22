@@ -96,7 +96,7 @@ The architecture decisions behind loremd, settled on 2026-12-21. Each one traces
 ## Defaults and distribution
 
 24. **A new wiki starts with Karpathy's page kinds:** entity, concept, comparison, overview and synthesis, plus the built-in summary page (action 1).
-25. **loremd ships as Go binaries** on GitHub releases, plus `go install`. Pushing a `v*` tag builds and publishes them ([`release.yml`](../.github/workflows/release.yml)), for Linux and macOS on amd64 and arm64. There's no Windows binary, because command sources and the agent command run with `sh`; WSL works. `loremd skill install` writes the skill to `~/.claude/skills/loremd/SKILL.md`, the only place specific to Claude Code (principle 4). A Homebrew tap waits until someone asks for one.
+25. **loremd ships as Go binaries** on GitHub releases, plus `go install`. Pushing a `v*` tag builds and publishes them ([`release.yml`](../.github/workflows/release.yml)), for Linux and macOS on amd64 and arm64. There's no Windows binary, because command sources and the agent command run with `sh`; WSL works. The skill reaches Claude Code two ways, the only places specific to it (principle 4): the repo is a plugin marketplace ([`.claude-plugin/marketplace.json`](../.claude-plugin/marketplace.json)) whose `loremd` plugin reads `internal/cli/skill/SKILL.md` from `main`, and `loremd skill install` writes the copy embedded in the binary to `~/.claude/skills/loremd/SKILL.md`. The plugin follows `main`, not the release tag, because the release workflow can't push a `ref` bump past the rulesets on `main` ([#25](https://github.com/linaking/loremd/issues/25)). A Homebrew tap waits until someone asks for one.
 
 ## Concurrency
 
