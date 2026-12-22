@@ -138,7 +138,7 @@ func (w *Wiki) Pull(s *Source, c connector.Connector, today time.Time) error {
 		return errors.Join(err, w.restore(raw))
 	}
 	s.Pulled, s.PullRecord = today.Format(dateFormat), string(res.PullRecord)
-	if err := setFrontmatter(s.Path, [][2]string{{"pulled", s.Pulled}, {"pull_record", s.PullRecord}}); err != nil {
+	if err := setFrontmatter(s.Path, []field{{"pulled", s.Pulled}, {"pull_record", s.PullRecord}}); err != nil {
 		return errors.Join(err, w.restore(raw))
 	}
 	return nil
@@ -249,9 +249,14 @@ func regularFiles(dir string) ([]string, error) {
 	return files, err
 }
 
+type field struct {
+	key string
+	val any
+}
+
 // setFrontmatter sets keys in a page's frontmatter, keeping every other key,
 // its order and style, and the body byte for byte.
-func setFrontmatter(path string, kv [][2]string) error {
+func setFrontmatter(path string, kv []field) error {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -270,11 +275,17 @@ func setFrontmatter(path string, kv [][2]string) error {
 	}
 	m := doc.Content[0]
 	for _, p := range kv {
-		val := &yaml.Node{Kind: yaml.ScalarNode, Value: p[1]}
-		if i := slices.IndexFunc(m.Content, func(n *yaml.Node) bool { return n.Value == p[0] }); i >= 0 && i%2 == 0 {
+		// A string stays a plain scalar so a date isn't quoted; other values encode by type.
+		val := &yaml.Node{Kind: yaml.ScalarNode}
+		if str, ok := p.val.(string); ok {
+			val.Value = str
+		} else if err := val.Encode(p.val); err != nil {
+			return err
+		}
+		if i := slices.IndexFunc(m.Content, func(n *yaml.Node) bool { return n.Value == p.key }); i >= 0 && i%2 == 0 {
 			m.Content[i+1] = val
 		} else {
-			m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: p[0]}, val)
+			m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: p.key}, val)
 		}
 	}
 	var out bytes.Buffer
@@ -345,6 +356,33 @@ func (w *Wiki) AddSource(name string, s *Source) error {
 		return err
 	}
 	return os.WriteFile(s.Path, []byte("---\n"+string(fm)+"---\n\n# "+name+"\n"), 0o644)
+}
+
+// Edit sets a source's interval and target, unless they're empty, and its
+// proposed mark, unless nil. Marking a proposed source shipped clears its ingest
+// state, so every file is pending again (architecture decision 10).
+func (s *Source) Edit(interval, target string, proposed *bool) error {
+	var kv []field
+	if interval != "" {
+		if _, err := ParseInterval(interval); err != nil {
+			return err
+		}
+		s.Interval = interval
+		kv = append(kv, field{"interval", interval})
+	}
+	if target != "" {
+		s.Target = target
+		kv = append(kv, field{"target", target})
+	}
+	if proposed != nil {
+		if s.Proposed && !*proposed {
+			s.Ingested = map[string]string{}
+			kv = append(kv, field{"ingested", s.Ingested})
+		}
+		s.Proposed = *proposed
+		kv = append(kv, field{"proposed", *proposed})
+	}
+	return setFrontmatter(s.Path, kv)
 }
 
 // RemoveSource deletes s's summary page and raw folder.
