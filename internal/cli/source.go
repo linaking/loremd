@@ -1,0 +1,235 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/linaking/loremd/internal/connector"
+	"github.com/linaking/loremd/internal/wiki"
+	"github.com/spf13/cobra"
+)
+
+func addCmd() *cobra.Command {
+	var name, every string
+	var once, proposed, yes, force bool
+	cmd := &cobra.Command{
+		Use:   "add [kind] [target]",
+		Short: "Preview a source, confirm, write its summary page and pull it",
+		Args:  cobra.MaximumNArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) (err error) {
+			w, err := resolve(cmd)
+			if err != nil {
+				return err
+			}
+			kind, err := arg(args, 0, "the source kind", func() (string, error) { return askSelect("What kind of source?", connector.Kinds) })
+			if err != nil {
+				return err
+			}
+			c, err := connector.Get(kind)
+			if err != nil {
+				return err
+			}
+			d, err := c.Describe()
+			if err != nil {
+				return err
+			}
+			target, err := arg(args, 1, "the target", func() (string, error) { return askString("Target: "+d.Summary, "") })
+			if err != nil {
+				return err
+			}
+			interval, err := intervalFlag(every, once)
+			if err != nil {
+				return err
+			}
+			if !cmd.Flags().Changed("proposed") && interactive() {
+				if proposed, err = askConfirm("Does it describe a proposed change, rather than what exists?"); err != nil {
+					return err
+				}
+			}
+
+			if err := lock(cmd, w, "add", force); err != nil {
+				return err
+			}
+			defer func() { err = errors.Join(err, w.Unlock()) }()
+
+			p, err := c.Preview(connector.Request{Protocol: connector.Protocol, Message: "preview", Target: target})
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			fmt.Fprintf(out, "%s would pull %d file(s):\n", p.Title, len(p.Files))
+			for _, f := range p.Files {
+				fmt.Fprintf(out, "  %s\n", f)
+			}
+			if !cmd.Flags().Changed("name") {
+				if name, err = sourceName(w, p.Title); err != nil {
+					return err
+				}
+			}
+			if !yes {
+				if !interactive() {
+					return fmt.Errorf("not added: rerun with --yes to add it as %q", name)
+				}
+				ok, err := askConfirm(fmt.Sprintf("Add it as %q?", name))
+				if err != nil || !ok {
+					fmt.Fprintln(out, "Not added.")
+					return err
+				}
+			}
+
+			src := &wiki.Source{Connector: kind, Target: target, Interval: interval, Proposed: proposed}
+			if err := w.AddSource(name, src); err != nil {
+				return err
+			}
+			if err := w.Pull(src, c, time.Now()); err != nil {
+				return errors.Join(err, w.RemoveSource(src))
+			}
+			if _, _, err := w.Commit("add", name); err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "Added %s and pulled it into %s\n", name, src.Raw)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&name, "name", "", "summary page name (default: the source's title)")
+	cmd.Flags().StringVar(&every, "every", "", "follow the source, pulling again every interval in days or weeks, like 7d or 4w")
+	cmd.Flags().BoolVar(&once, "once", false, "a one-off source, pulled now and refreshed only on request")
+	cmd.Flags().BoolVar(&proposed, "proposed", false, "the source describes a proposed change, not what exists")
+	cmd.Flags().BoolVar(&yes, "yes", false, "add without asking to confirm the preview")
+	cmd.Flags().BoolVar(&force, "force", false, "remove another holder's lock first, printing whose it was")
+	return cmd
+}
+
+// intervalFlag reads --every or --once, asking at a terminal when neither is given.
+func intervalFlag(every string, once bool) (string, error) {
+	var interval string
+	var err error
+	switch {
+	case once && every != "":
+		return "", errors.New("pass --every or --once, not both")
+	case once:
+		interval = "once"
+	case every != "":
+		interval = every
+	case interactive():
+		if interval, err = askString(`Pull again every (for example 4w or 7d), or "once"`, "once"); err != nil {
+			return "", err
+		}
+	default:
+		return "", missing("--every or --once")
+	}
+	_, err = wiki.ParseInterval(interval)
+	return interval, err
+}
+
+// sourceName is the summary page's name: the source's title, or when that's
+// taken, a name asked for at a terminal or "<title> (source)" without one
+// (architecture decision 23).
+func sourceName(w *wiki.Wiki, title string) (string, error) {
+	free := func(name string) (bool, error) {
+		if wiki.ValidName(name) != nil {
+			return false, nil
+		}
+		taken, err := w.NameTaken(name)
+		return !taken, err
+	}
+	if ok, err := free(title); ok || err != nil {
+		return title, err
+	}
+	if title == "" {
+		if !interactive() {
+			return "", errors.New("the source has no title; pass --name")
+		}
+		return askString("Name for the summary page", "")
+	}
+	suggestion := title + " (source)"
+	if interactive() {
+		return askString(fmt.Sprintf("%q is taken. Name for the summary page", title), suggestion)
+	}
+	if ok, err := free(suggestion); ok || err != nil {
+		return suggestion, err
+	}
+	return "", fmt.Errorf("no free name for the summary page (tried %q and %q); pass --name", title, suggestion)
+}
+
+func pullCmd() *cobra.Command {
+	var force bool
+	cmd := &cobra.Command{
+		Use:   "pull [source]",
+		Short: "Pull what's due from every source, or refresh one source",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) (err error) {
+			w, err := resolve(cmd)
+			if err != nil {
+				return err
+			}
+			if err := lock(cmd, w, "pull", force); err != nil {
+				return err
+			}
+			defer func() { err = errors.Join(err, w.Unlock()) }()
+
+			srcs, err := w.Sources()
+			if err != nil {
+				return err
+			}
+			now := time.Now()
+			out, errOut := cmd.OutOrStdout(), cmd.ErrOrStderr()
+			var due, pulled, failed []string
+			fail := func(s *wiki.Source, err error) {
+				fmt.Fprintf(errOut, "%s: %v\n", s.Name, err)
+				failed = append(failed, s.Name)
+			}
+			if len(args) == 1 {
+				i := slices.IndexFunc(srcs, func(s *wiki.Source) bool { return strings.EqualFold(s.Name, args[0]) })
+				if i < 0 {
+					return fmt.Errorf("no source named %q", args[0])
+				}
+				srcs = srcs[i : i+1]
+			}
+			for _, s := range srcs {
+				isDue, err := s.Due(now)
+				if err != nil {
+					fail(s, err)
+					continue
+				}
+				if !isDue && len(args) == 0 {
+					continue
+				}
+				due = append(due, s.Name)
+				c, err := connector.Get(s.Connector)
+				if err == nil {
+					err = w.Pull(s, c, now)
+				}
+				if err != nil {
+					fail(s, err)
+					continue
+				}
+				pulled = append(pulled, s.Name)
+			}
+			if len(due) == 0 && len(failed) == 0 {
+				fmt.Fprintln(out, "Nothing is due.")
+				return nil
+			}
+			if len(pulled) > 0 {
+				_, committed, err := w.Commit("pull", strings.Join(pulled, ", "))
+				if err != nil {
+					return err
+				}
+				if committed {
+					fmt.Fprintf(out, "Pulled %s\n", strings.Join(pulled, ", "))
+				} else {
+					fmt.Fprintf(out, "Nothing new from %s\n", strings.Join(pulled, ", "))
+				}
+			}
+			if len(failed) > 0 {
+				return fmt.Errorf("%d source(s) failed and will be retried next time: %s", len(failed), strings.Join(failed, ", "))
+			}
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&force, "force", false, "remove another holder's lock first, printing whose it was")
+	return cmd
+}

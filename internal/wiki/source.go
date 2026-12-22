@@ -1,0 +1,294 @@
+package wiki
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/linaking/loremd/internal/connector"
+	"gopkg.in/yaml.v3"
+)
+
+const dateFormat = "2006-01-02"
+
+// Source is a source as its summary page registers it (ADR 0002). Field order is
+// the frontmatter order a new summary page gets.
+type Source struct {
+	Name      string `yaml:"-"`
+	Path      string `yaml:"-"` // the summary page's absolute path
+	PageKind  string `yaml:"kind"`
+	Connector string `yaml:"connector"`
+	Target    string `yaml:"target"`
+	// Interval is "once" for a one-off source, else days or weeks: "7d", "4w".
+	Interval string `yaml:"interval"`
+	Proposed bool   `yaml:"proposed"`
+	Raw      string `yaml:"raw"`
+	// Pulled is the date of the last successful pull. A date, not a time, so
+	// re-pulling unchanged content the same day makes no diff.
+	Pulled string `yaml:"pulled,omitempty"`
+	// PullRecord is the connector's opaque JSON, stored byte for byte.
+	PullRecord string            `yaml:"pull_record,omitempty"`
+	Ingested   map[string]string `yaml:"ingested"`
+}
+
+const summaryPageKind = "summary"
+
+// Sources reads every summary page.
+func (w *Wiki) Sources() ([]*Source, error) {
+	pages, err := w.pages()
+	if err != nil {
+		return nil, err
+	}
+	var srcs []*Source
+	for _, p := range pages {
+		if p.PageKind != summaryPageKind {
+			continue
+		}
+		s := &Source{Name: p.Name, Path: p.path}
+		if err := readFrontmatter(p.path, s); err != nil {
+			return nil, fmt.Errorf("%s: %w", p.Name, err)
+		}
+		srcs = append(srcs, s)
+	}
+	slices.SortFunc(srcs, func(a, b *Source) int { return compareNames(a.Name, b.Name) })
+	return srcs, nil
+}
+
+var intervalRE = regexp.MustCompile(`^([1-9][0-9]*)([dw])$`)
+
+// ParseInterval returns an interval's length in days, or 0 for "once".
+func ParseInterval(s string) (int, error) {
+	if s == "once" {
+		return 0, nil
+	}
+	m := intervalRE.FindStringSubmatch(s)
+	if m == nil {
+		return 0, fmt.Errorf("interval %q isn't \"once\" or a number of days or weeks, like 7d or 4w", s)
+	}
+	n, err := strconv.Atoi(m[1])
+	if m[2] == "w" {
+		n *= 7
+	}
+	return n, err
+}
+
+// Due reports whether a pull of everything due should pull s: a source never
+// pulled, or a followed source whose interval has passed since its last pull.
+func (s *Source) Due(today time.Time) (bool, error) {
+	days, err := ParseInterval(s.Interval)
+	if err != nil || s.Pulled == "" || days == 0 {
+		return err == nil && s.Pulled == "", err
+	}
+	last, err := time.Parse(dateFormat, s.Pulled)
+	if err != nil {
+		return false, fmt.Errorf("pulled %q isn't a date", s.Pulled)
+	}
+	day, _ := time.Parse(dateFormat, today.Format(dateFormat))
+	return !day.Before(last.AddDate(0, 0, days)), nil
+}
+
+// rawDir is the source's raw folder. A summary page can arrive from a teammate's
+// push, so its raw field must name exactly one folder directly under raw/.
+func (w *Wiki) rawDir(s *Source) (string, error) {
+	slug, ok := strings.CutPrefix(s.Raw, "raw/")
+	if !ok || slug == "." || strings.ContainsAny(slug, `/\`) || !filepath.IsLocal(slug) {
+		return "", fmt.Errorf("raw %q must be a folder directly under raw/", s.Raw)
+	}
+	return filepath.Join(w.Root, "raw", slug), nil
+}
+
+// Pull runs the source's connector and applies what it returns: changed files
+// overwrite raw/<slug>/, files gone upstream are deleted, and the summary page
+// gets the new pull record and today's date. If the connector fails, nothing changes.
+func (w *Wiki) Pull(s *Source, c connector.Connector, today time.Time) error {
+	raw, err := w.rawDir(s)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp("", "loremd-pull-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	res, err := c.Pull(connector.Request{
+		Protocol: connector.Protocol, Message: "pull",
+		Target: s.Target, PullRecord: json.RawMessage(s.PullRecord), Dir: tmp,
+	})
+	if err != nil {
+		return err
+	}
+	for _, d := range res.Deleted {
+		if !filepath.IsLocal(filepath.FromSlash(d)) {
+			return fmt.Errorf("connector asked to delete %q, outside the source's raw folder", d)
+		}
+	}
+	pulled, err := regularFiles(tmp)
+	if err != nil {
+		return err
+	}
+
+	gone := res.Deleted
+	if res.Complete {
+		have, err := regularFiles(raw)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		for _, f := range have {
+			if !slices.Contains(pulled, f) {
+				gone = append(gone, f)
+			}
+		}
+	}
+	for _, f := range gone {
+		if err := os.Remove(filepath.Join(raw, filepath.FromSlash(f))); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	for _, f := range pulled {
+		b, err := os.ReadFile(filepath.Join(tmp, filepath.FromSlash(f)))
+		if err != nil {
+			return err
+		}
+		dst := filepath.Join(raw, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(dst, b, 0o644); err != nil {
+			return err
+		}
+	}
+	s.Pulled, s.PullRecord = today.Format(dateFormat), string(res.PullRecord)
+	return setFrontmatter(s.Path, [][2]string{{"pulled", s.Pulled}, {"pull_record", s.PullRecord}})
+}
+
+// regularFiles lists the regular files under dir as slash-separated relative paths.
+// Symlinks are skipped so nothing outside dir is followed.
+func regularFiles(dir string) ([]string, error) {
+	var files []string
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		rel, err := filepath.Rel(dir, path)
+		files = append(files, filepath.ToSlash(rel))
+		return err
+	})
+	return files, err
+}
+
+// setFrontmatter sets keys in a page's frontmatter, keeping every other key,
+// its order and style, and the body byte for byte.
+func setFrontmatter(path string, kv [][2]string) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	lines := strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n")
+	end := slices.Index(lines[1:], "---")
+	if lines[0] != "---" || end < 0 {
+		return fmt.Errorf("%s has no frontmatter", path)
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(strings.Join(lines[1:1+end], "\n")), &doc); err != nil {
+		return fmt.Errorf("%s: frontmatter: %w", path, err)
+	}
+	if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
+		return fmt.Errorf("%s: frontmatter isn't a mapping", path)
+	}
+	m := doc.Content[0]
+	for _, p := range kv {
+		val := &yaml.Node{Kind: yaml.ScalarNode, Value: p[1]}
+		if i := slices.IndexFunc(m.Content, func(n *yaml.Node) bool { return n.Value == p[0] }); i >= 0 && i%2 == 0 {
+			m.Content[i+1] = val
+		} else {
+			m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: p[0]}, val)
+		}
+	}
+	var out bytes.Buffer
+	enc := yaml.NewEncoder(&out)
+	enc.SetIndent(2)
+	if err := enc.Encode(m); err != nil {
+		return err
+	}
+	body := strings.Join(lines[2+end:], "\n")
+	return os.WriteFile(path, []byte("---\n"+out.String()+"---\n"+body), 0o644)
+}
+
+// ValidName checks a page name works as a filename and inside a wikilink.
+func ValidName(name string) error {
+	if strings.TrimSpace(name) == "" || strings.HasPrefix(name, ".") || strings.ContainsAny(name, `/\:[]#^|`) {
+		return fmt.Errorf("%q can't be a page name: it must be non-empty, not start with a dot, and not contain / \\ : [ ] # ^ |", name)
+	}
+	return nil
+}
+
+// Slug turns a page name into its raw folder name: lowercase letters and digits joined by dashes.
+func Slug(name string) string {
+	f := strings.FieldsFunc(strings.ToLower(name), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	return strings.Join(f, "-")
+}
+
+// NameTaken reports whether a new source can't use name: a page has it,
+// ignoring case, or its raw folder already exists.
+func (w *Wiki) NameTaken(name string) (bool, error) {
+	pages, err := w.pages()
+	if err != nil {
+		return false, err
+	}
+	if slices.ContainsFunc(pages, func(p page) bool { return strings.EqualFold(p.Name, name) }) {
+		return true, nil
+	}
+	slug := Slug(name)
+	if slug == "" {
+		return true, nil
+	}
+	_, err = os.Stat(filepath.Join(w.Root, "raw", slug))
+	return err == nil, nil
+}
+
+// AddSource writes s's summary page as summary/<name>.md, with an empty ingest
+// state and raw folder raw/<slug>. It doesn't pull.
+func (w *Wiki) AddSource(name string, s *Source) error {
+	if err := ValidName(name); err != nil {
+		return err
+	}
+	taken, err := w.NameTaken(name)
+	if err != nil {
+		return err
+	}
+	if taken {
+		return fmt.Errorf("the name %q is taken", name)
+	}
+	if _, err := ParseInterval(s.Interval); err != nil {
+		return err
+	}
+	s.Name, s.PageKind, s.Raw, s.Ingested = name, summaryPageKind, "raw/"+Slug(name), map[string]string{}
+	s.Path = filepath.Join(w.Root, summaryPageKind, name+".md")
+	fm, err := yaml.Marshal(s)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(s.Path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(s.Path, []byte("---\n"+string(fm)+"---\n\n# "+name+"\n"), 0o644)
+}
+
+// RemoveSource deletes s's summary page and raw folder.
+func (w *Wiki) RemoveSource(s *Source) error {
+	raw, err := w.rawDir(s)
+	if err != nil {
+		return err
+	}
+	return errors.Join(os.Remove(s.Path), os.RemoveAll(raw))
+}

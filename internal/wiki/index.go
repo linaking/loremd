@@ -17,6 +17,7 @@ var specialFiles = []string{"index.md", "log.md", "schema.md"}
 
 type page struct {
 	Name        string
+	path        string
 	PageKind    string `yaml:"kind"`
 	Description string `yaml:"description"`
 }
@@ -55,7 +56,7 @@ func (w *Wiki) pages() ([]page, error) {
 		if !isPagePath(rel) {
 			return nil
 		}
-		p := page{Name: pageName(rel)}
+		p := page{Name: pageName(rel), path: path}
 		if err := readFrontmatter(path, &p); err != nil {
 			return fmt.Errorf("%s: %w", rel, err)
 		}
