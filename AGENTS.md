@@ -1,5 +1,14 @@
 # AGENTS.md
 
+## Implementing an issue
+
+Unless Lina says otherwise:
+
+1. **Branch** from `main` as `issue/<number>-<slug>` and commit the work there.
+2. **Validate** every acceptance criterion by running it: a command, a test, or a probe. When all pass, edit the issue body to check off each box (`gh issue edit <number> --body-file ...`). A criterion that fails, or that can only be checked by a human, stays unchecked.
+3. **Push** the branch to `origin`.
+4. **Report** to Lina which criteria you checked and how, and list what Lina should verify by hand before merging: unchecked criteria, anything you checked only by eye, and risks the tests don't cover. Say "nothing" when nothing needs her.
+
 ## Agent skills
 
 ### Issue tracker
