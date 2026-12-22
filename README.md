@@ -58,7 +58,7 @@ loremd adds what the pattern leaves open: traceable citations, cheap refresh fro
 - **A wiki is a git repo:** the raw sources, the pages and the schema. There's no database, and nothing about the wiki lives outside it.
 - **The CLI is a single Go binary.**
 - **Sources are fetched by connectors.** git, command output and local files are built in. A new kind of source is a separate executable that speaks a small JSON protocol, written in any language, including sources reached through an MCP server. Private connectors stay private: there's nothing to fork. See [Writing a connector](docs/connectors.md).
-- **The agent is Claude Code in v1.** Ask it, or let the CLI run it: set `agent.command` in your user config, as `loremd ingest --help` shows. The design isn't tied to it, so other agents can follow.
+- **The agent is Claude Code in v1.** Run `loremd skill install` once, then ask it from any directory. Or let the CLI run it: set `agent.command` in your user config, as `loremd ingest --help` shows. The design isn't tied to it, so other agents can follow.
 
 What loremd must do is in [`docs/product.md`](docs/product.md), and how it's built is in [`docs/architecture.md`](docs/architecture.md). The reasoning behind key design decisions is in [`docs/adr/`](docs/adr/).
 

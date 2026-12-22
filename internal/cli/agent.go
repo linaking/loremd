@@ -26,6 +26,8 @@ var (
 	stateDoc string
 	//go:embed instructions/lint.md
 	lintDoc string
+	//go:embed instructions/add-source.md
+	addSourceDoc string
 )
 
 const agentHelp = `
