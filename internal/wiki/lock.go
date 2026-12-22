@@ -20,6 +20,8 @@ type Lock struct {
 	Holder    string    `toml:"holder"`
 	Operation string    `toml:"operation"`
 	Since     time.Time `toml:"since"`
+	// Title names an open session's log entry. Only an open session has one.
+	Title string `toml:"title,omitempty"`
 	// Batch is what an open ingest session covers. Only an ingest session has one.
 	Batch []Batch `toml:"batch,omitempty"`
 }
@@ -40,7 +42,7 @@ func (l *Lock) String() string {
 type LockedError struct{ Lock *Lock }
 
 func (e *LockedError) Error() string {
-	if len(e.Lock.Batch) > 0 {
+	if e.Lock.Title != "" {
 		return fmt.Sprintf("a session is open, held by %s; close it with loremd commit, abandon it with loremd commit --abort, or rerun with --force", e.Lock)
 	}
 	return fmt.Sprintf("the wiki is locked by %s; if that lock is stale, rerun with --force", e.Lock)
@@ -87,10 +89,10 @@ func (w *Wiki) readLock() *Lock {
 }
 
 // OpenSession turns the lock the caller holds into a session that outlives this
-// process, recording the batch the agent was given.
-func (w *Wiki) OpenSession(batch []Batch) error {
+// process, recording its log title and, for ingest, the batch the agent was given.
+func (w *Wiki) OpenSession(title string, batch []Batch) error {
 	l := w.readLock()
-	l.Batch = batch
+	l.Title, l.Batch = title, batch
 	var b bytes.Buffer
 	if err := toml.NewEncoder(&b).Encode(l); err != nil {
 		return err
@@ -103,9 +105,9 @@ func (w *Wiki) OpenSession(batch []Batch) error {
 	return os.Rename(tmp, w.lockPath())
 }
 
-// Session is the open ingest session, or nil if there is none.
+// Session is the open session, or nil if there is none.
 func (w *Wiki) Session() *Lock {
-	if l := w.readLock(); len(l.Batch) > 0 {
+	if l := w.readLock(); l.Title != "" {
 		return l
 	}
 	return nil
