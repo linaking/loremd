@@ -430,3 +430,53 @@ func TestMovingAPageToAnotherFolderBreaksNothing(t *testing.T) {
 	}
 	mustRun(t, "commit", "--wiki", dir)
 }
+
+// todoWiki makes a committed wiki with open, done and fenced todos, and a conflict.
+func todoWiki(t *testing.T) string {
+	t.Helper()
+	dir := newWiki(t, "payments")
+	write(t, filepath.Join(dir, "entity", "Ledger.md"), "---\nkind: entity\n---\n\n- [[Payments]]\n\n- [ ] Pull the docs for settlement\n- [x] Already done\n\n```\n- [ ] in a code block\n```\n")
+	write(t, filepath.Join(dir, "entity", "Payments.md"), "---\nkind: entity\n---\n\n- [[Ledger]]\n\n## Conflicts\n\n- [ ] Conflict: [[Ledger]] says X; [[Payments]] says Y\n")
+	mustRun(t, "commit", "--wiki", dir)
+	return dir
+}
+
+func TestTodoListsOpenTodosFromOutsideTheWiki(t *testing.T) {
+	env(t)
+	dir := todoWiki(t)
+	want := "entity/Ledger.md:7: Pull the docs for settlement\nentity/Payments.md:9: Conflict: [[Ledger]] says X; [[Payments]] says Y\n"
+	if out := mustRun(t, "todo", "--wiki", dir); out != want {
+		t.Errorf("todo:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+func TestTodoDoneMarksAndCommits(t *testing.T) {
+	env(t)
+	dir := todoWiki(t)
+
+	mustRun(t, "todo", "done", "entity/Ledger.md:7", "--wiki", dir)
+	if page := read(t, filepath.Join(dir, "entity", "Ledger.md")); !strings.Contains(page, "\n- [x] Pull the docs for settlement\n") {
+		t.Errorf("not marked done:\n%s", page)
+	}
+	if log := read(t, filepath.Join(dir, "log.md")); !strings.Contains(log, "] todo | done: Pull the docs for settlement\n\n- updated [[Ledger]]\n") {
+		t.Errorf("log.md:\n%s", log)
+	}
+	if commitCount(t, dir) != "3" || git(t, dir, "status", "--porcelain") != "" {
+		t.Errorf("want 3 commits and a clean tree, got %s:\n%s", commitCount(t, dir), git(t, dir, "status", "--porcelain"))
+	}
+
+	// By page name, ignoring case.
+	mustRun(t, "todo", "done", "payments:9", "--wiki", dir)
+	if out := mustRun(t, "todo", "--wiki", dir); out != "No open todos.\n" {
+		t.Errorf("todo after marking both done:\n%s", out)
+	}
+
+	for _, arg := range []string{"entity/Ledger.md:7", "entity/Ledger.md:11", "Ledger", "Ledger:x"} {
+		if out, err := run(t, "todo", "done", arg, "--wiki", dir); err == nil {
+			t.Errorf("todo done %s: want an error, got:\n%s", arg, out)
+		}
+	}
+	if commitCount(t, dir) != "4" {
+		t.Errorf("a refused todo done committed: %s commits", commitCount(t, dir))
+	}
+}

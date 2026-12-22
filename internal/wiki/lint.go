@@ -170,6 +170,20 @@ func says(text string) bool {
 	return strings.IndexFunc(text, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) >= 0
 }
 
+// readBody reads a page's lines and the 0-based line its body starts on, after
+// any frontmatter. pages() has already rejected an unclosed frontmatter.
+func readBody(path string) ([]string, int, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, 0, err
+	}
+	lines := strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n")
+	if lines[0] != "---" {
+		return lines, 0, nil
+	}
+	return lines, slices.Index(lines[1:], "---") + 2, nil
+}
+
 // Lint runs every check that needs no LLM on the whole wiki (architecture
 // decisions 8 to 10, ADR 0005). Problems are sorted by file, then line.
 func (w *Wiki) Lint() ([]Problem, error) {
@@ -200,14 +214,9 @@ func (w *Wiki) Lint() ([]Problem, error) {
 		report := func(line int, format string, args ...any) {
 			problems = append(problems, Problem{rel, line, fmt.Sprintf(format, args...)})
 		}
-		b, err := os.ReadFile(pg.path)
+		lines, bodyStart, err := readBody(pg.path)
 		if err != nil {
 			return nil, err
-		}
-		lines := strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n")
-		bodyStart := 0
-		if lines[0] == "---" {
-			bodyStart = slices.Index(lines[1:], "---") + 2 // pages() already rejected an unclosed one
 		}
 
 		for _, other := range byName[strings.ToLower(pg.Name)] {

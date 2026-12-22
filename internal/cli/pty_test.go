@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -14,24 +15,20 @@ import (
 	"github.com/creack/pty"
 )
 
-// TestAddAtSilentTerminal runs an interactive add at a terminal that answers
-// no queries. bubbletea v1 sent an OSC 11 background-color query on start,
-// which stalls such a terminal and swallows the keys typed meanwhile (#15).
-func TestAddAtSilentTerminal(t *testing.T) {
-	env(t)
-	dir := newWiki(t, "w")
-	up := upstream(t, "payments", map[string]string{"README.md": "hello\n"})
-
-	cmd := exec.Command(os.Args[0], "add", "--wiki", dir)
+// startCLI runs loremd with args under a pseudo-terminal. answer types keys
+// once title is on screen; wait fails the test unless loremd exits cleanly.
+func startCLI(t *testing.T, args ...string) (screen func() string, answer func(title, keys string), wait func()) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], args...)
 	cmd.Env = append(os.Environ(), "LOREMD_TEST_AS_CLI=1", "TERM=xterm-256color")
 	tty, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: 40, Cols: 120})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tty.Close()
+	t.Cleanup(func() { tty.Close() })
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
-	defer cmd.Process.Kill()
+	t.Cleanup(func() { cmd.Process.Kill() })
 
 	var mu sync.Mutex
 	var out bytes.Buffer
@@ -47,12 +44,12 @@ func TestAddAtSilentTerminal(t *testing.T) {
 			}
 		}
 	}()
-	screen := func() string { mu.Lock(); defer mu.Unlock(); return out.String() }
+	screen = func() string { mu.Lock(); defer mu.Unlock(); return out.String() }
 
 	// Type each answer only once its prompt is on screen: on fixed delays an
 	// extra Enter can land on the confirm and pick its default, No.
 	seen := 0
-	answer := func(title, keys string) {
+	answer = func(title, keys string) {
 		t.Helper()
 		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 			s := screen()
@@ -70,6 +67,29 @@ func TestAddAtSilentTerminal(t *testing.T) {
 		}
 	}
 
+	wait = func() {
+		t.Helper()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("loremd exited with %v; output:\n%q", err, screen())
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("loremd didn't exit within 10s; output:\n%q", screen())
+		}
+	}
+	return screen, answer, wait
+}
+
+// TestAddAtSilentTerminal runs an interactive add at a terminal that answers
+// no queries. bubbletea v1 sent an OSC 11 background-color query on start,
+// which stalls such a terminal and swallows the keys typed meanwhile (#15).
+func TestAddAtSilentTerminal(t *testing.T) {
+	env(t)
+	dir := newWiki(t, "w")
+	up := upstream(t, "payments", map[string]string{"README.md": "hello\n"})
+
+	screen, answer, wait := startCLI(t, "add", "--wiki", dir)
 	answer("Source kind", "\r")
 	if s := screen(); strings.Contains(s, "\x1b[6n") {
 		t.Errorf("cursor position query (ESC [ 6 n) before the first prompt:\n%q", s)
@@ -78,19 +98,29 @@ func TestAddAtSilentTerminal(t *testing.T) {
 	answer("Pull again every", "\r")
 	answer("proposed change", "\r")
 	answer(`Add it as "`, "y\r")
+	wait()
 
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Errorf("add exited with %v; output:\n%q", err, screen())
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatalf("add didn't exit within 10s; output:\n%q", screen())
-	}
 	if s := screen(); strings.Contains(s, "\x1b]11;?") {
 		t.Errorf("background-color query (OSC 11) sent:\n%q", s)
 	}
 	if log := git(t, dir, "log", "-1", "--format=%s"); !strings.HasPrefix(log, "add | ") {
 		t.Errorf("last commit = %q, want add | <name>; output:\n%q", log, screen())
+	}
+}
+
+// TestTodoPickerMarksDone picks the second todo at a terminal.
+func TestTodoPickerMarksDone(t *testing.T) {
+	env(t)
+	dir := todoWiki(t)
+
+	_, answer, wait := startCLI(t, "todo", "--wiki", dir)
+	answer("Mark a todo done", "\x1b[B\r") // down arrow, then Enter
+	wait()
+
+	if page := read(t, filepath.Join(dir, "entity", "Payments.md")); !strings.Contains(page, "- [x] Conflict:") {
+		t.Errorf("second todo not marked done:\n%s", page)
+	}
+	if out := mustRun(t, "todo", "--wiki", dir); out != "entity/Ledger.md:7: Pull the docs for settlement\n" {
+		t.Errorf("todo after the picker:\n%s", out)
 	}
 }
