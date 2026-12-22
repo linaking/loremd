@@ -37,8 +37,7 @@ type Item struct {
 	Path        string // wiki-relative: raw/rfc-12/rfc-12.md
 	Status      string // new, changed or deleted
 	Part, Parts int    // 0 unless the file is split
-	Line        int    // the file's line number that Text starts on
-	Text        string
+	Line, End   int    // the lines to read, 1-based and inclusive; 0 for a deleted file
 }
 
 // rawFile is a raw file and how it stands against its source's ingest state.
@@ -137,26 +136,24 @@ func (w *Wiki) NextBatch() ([]Item, []Batch, error) {
 				full = true
 				break
 			}
-			it := Item{Source: s, Path: s.Raw + "/" + f.path, Status: "changed", Line: 1}
+			it := Item{Source: s, Path: s.Raw + "/" + f.path, Status: "changed", Line: 1, End: f.lines}
 			label, state := f.path, f.hash
 			switch {
 			case f.hash == "":
-				it.Status = "deleted"
+				it.Status, it.Line = "deleted", 0
 			case f.state == "":
 				it.Status = "new"
 			}
-			if f.hash != "" {
+			if f.size > split {
 				content, err := os.ReadFile(filepath.Join(w.Root, filepath.FromSlash(it.Path)))
 				if err != nil {
 					return nil, nil, err
 				}
-				it.Text = string(content)
-			}
-			if f.size > split {
-				parts := splitAtHeadings(it.Text, int(split))
+				parts := splitAtHeadings(string(content), int(split))
 				it.Part, it.Parts = nextPart(f, len(parts)), len(parts)
+				// A part cut inside a long line shares that line with the next part.
 				it.Line += strings.Count(strings.Join(parts[:it.Part-1], ""), "\n")
-				it.Text = parts[it.Part-1]
+				it.End = it.Line + strings.Count(strings.TrimSuffix(parts[it.Part-1], "\n"), "\n")
 				progress := fmt.Sprintf("#%d/%d", it.Part, it.Parts)
 				label += progress
 				if it.Part < it.Parts {

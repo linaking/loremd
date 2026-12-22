@@ -4,11 +4,12 @@ Turn the batch above into pages of the wiki. Cover every file in the batch: `lor
 
 ## Steps
 
-1. Read the wiki's `index.md`, the summary page of each source in the batch, and the pages the batch affects.
-2. Update each source's summary page.
-3. Update the pages the batch's claims belong on, and create the pages that are missing.
-4. Run `loremd commit --wiki {{wiki}}`. If it reports problems, fix them and run it again. If you have no permission to run it, finish your edits and say so: the session stays open for whoever started you to commit.
-5. Tell the user what changed, and list every unresolved conflict.
+1. Read every range in the batch in full with your file tool, from its first line to its last. If the tool shows only part of a file at a time, keep reading until you reach the range's last line.
+2. Read the wiki's `index.md`, the summary page of each source in the batch, and the pages the batch affects.
+3. Update each source's summary page.
+4. Update the pages the batch's claims belong on, and create the pages that are missing.
+5. Run `loremd commit --wiki {{wiki}}`. If it reports problems, fix them and run it again. If you have no permission to run it, finish your edits and say so: the session stays open for whoever started you to commit.
+6. Tell the user what changed, and list every unresolved conflict.
 
 If you can't finish, run `loremd commit --abort --wiki {{wiki}}`. It leaves your edits in place and the batch pending.
 
@@ -29,7 +30,7 @@ If you can't finish, run `loremd commit --abort --wiki {{wiki}}`. It leaves your
 - Every paragraph, list item and table row that makes a claim ends with a footnote, except as follows.
 - A footnote on a paragraph also covers the list or table directly below it, with at most one blank line between. A footnote on a list item also covers the items nested under it. Use this only when the whole list or table comes from that citation: an item or row from anywhere else gets its own footnote. A footnote on a heading covers nothing.
 - A summary page needs no footnotes, because its source covers the whole page. So put only what its own source says there: claims from other sources, and stated claims, go on other pages.
-- Define the footnote on the same page. Name the summary page and, where you can, the raw file and line: `[^1]: [[RFC 12]], raw/rfc-12/rfc-12.md:90`. The line is the number in front of `| ` in the batch.
+- Define the footnote on the same page. Name the summary page and, where you can, the raw file and line: `[^1]: [[RFC 12]], raw/rfc-12/rfc-12.md:90`. The line is the file's own line number, as your file tool shows it.
 - Add `(inferred)` when the source implies the claim without stating it, and `(ambiguous)` when it can be read more than one way: `[^2]: [[RFC 12]] (inferred)`.
 - Never write a claim that no source supports.
 

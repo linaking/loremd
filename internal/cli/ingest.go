@@ -55,7 +55,7 @@ loremd commit. An open session holds the wiki's lock. loremd commit --abort aban
 			return err
 		},
 	}
-	cmd.Flags().BoolVar(&print, "print", false, "print the batch and instructions for the calling agent, even with an agent command configured")
+	cmd.Flags().BoolVar(&print, "print", false, "print the instructions and what to read for the calling agent, even with an agent command configured")
 	cmd.Flags().BoolVar(&force, "force", false, "remove another holder's lock first, printing whose it was")
 	return cmd
 }
@@ -112,14 +112,9 @@ func ingestDocument(w *wiki.Wiki, items []wiki.Item) (string, error) {
 		case it.Parts > 0:
 			fmt.Fprintf(&b, "- Part %d of %d, the last: finish the summary page in this session\n", it.Part, it.Parts)
 		}
-		b.WriteString("\n")
-		// The number is the line to cite. It also marks each line as data: no raw
-		// content can start a line of its own and pass for part of this document.
-		n := it.Line
-		for line := range strings.Lines(it.Text) {
-			fmt.Fprintf(&b, "%d| %s\n", n, strings.ReplaceAll(strings.TrimRight(line, "\r\n"), "\r", " "))
-			n++
-		}
+		// A path, never the text: a shell tool cuts long output, and the agent's file
+		// tool keeps raw text apart from these instructions.
+		fmt.Fprintf(&b, "- Read: lines %d-%d of %s\n", it.Line, it.End, visible(filepath.Join(w.Root, filepath.FromSlash(it.Path))))
 	}
 	return agentDocument(w, b.String(), ingestDoc)
 }
