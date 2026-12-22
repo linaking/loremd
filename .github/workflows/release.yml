@@ -1,0 +1,35 @@
+name: Release
+
+# Push a v* tag to publish a release. A tag with a hyphen, like v1.0.0-rc.1, is a prerelease.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./...
+      - name: Build
+        run: |
+          mkdir dist
+          for platform in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+            GOOS=${platform%/*} GOARCH=${platform#*/} CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o dist/loremd .
+            tar -czf "dist/loremd_${platform/\//_}.tar.gz" LICENSE -C dist loremd
+            rm dist/loremd
+          done
+          cd dist && sha256sum *.tar.gz > checksums.txt
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ $GITHUB_REF_NAME == *-* ]] && prerelease=--prerelease
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes ${prerelease:-} dist/*

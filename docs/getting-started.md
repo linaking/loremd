@@ -1,0 +1,98 @@
+# Getting started
+
+Install loremd, start a wiki, ingest one source and ask a question about it. The example source is Karpathy's [LLM Wiki gist](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f), a public git repo with one file.
+
+You need:
+
+- Linux or macOS. On Windows, use WSL.
+- git, with your name and email set (`git config --global user.name` and `user.email`). Every change to a wiki is a commit.
+- [Claude Code](https://code.claude.com/docs/en/setup), signed in. It does the reading and writing.
+
+## 1. Install loremd
+
+Download the binary for your machine into `~/.local/bin`:
+
+```sh
+os=$(uname -s | tr '[:upper:]' '[:lower:]')
+arch=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+mkdir -p ~/.local/bin
+curl -fsSL "https://github.com/linaking/loremd/releases/latest/download/loremd_${os}_${arch}.tar.gz" | tar -xz -C ~/.local/bin loremd
+```
+
+Or, with Go 1.27 or later:
+
+```sh
+go install github.com/linaking/loremd@latest
+```
+
+Check that `loremd --help` works. If the command isn't found, add `~/.local/bin` to your PATH (or `$(go env GOPATH)/bin`, after `go install`).
+
+Then teach Claude Code to use it:
+
+```sh
+loremd skill install
+```
+
+## 2. Start a wiki
+
+```sh
+loremd init ~/wiki --name wiki --default
+```
+
+A wiki is a git repo of its own, so give it a new directory. `--default` makes it the one loremd uses from any directory where you don't name another.
+
+Two files in it are yours to edit whenever you like: `loremd.toml` holds the page kinds, and `schema.md` holds the rules the LLM follows, in plain language. The defaults are fine to start with. Run `loremd commit` after you edit anything by hand.
+
+## 3. Add a source
+
+```sh
+loremd add git https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f.git --once --name "LLM Wiki gist"
+```
+
+It asks whether the source describes a proposed change (no), shows the files it would pull, and asks you to confirm. `--once` pulls it a single time. To follow a source, pass an interval instead, such as `--every 4w`.
+
+For a folder in a repo, put `//` before its path: `https://github.com/<owner>/<repo>.git//docs`. Run `loremd connectors` to see the other source kinds.
+
+## 4. Ingest it
+
+Start `claude` in any directory and ask:
+
+> Ingest what's pending in my wiki.
+
+It writes a summary page for the source and pages for what the source says, each claim with a citation, then commits. This takes a few minutes. Claude Code asks before it edits files outside the directory you started it in; allow it for the wiki.
+
+`git -C ~/wiki show` is what it wrote. The wiki also opens as a vault in Obsidian.
+
+## 5. Ask a question
+
+> According to my wiki, what are the three layers of an LLM wiki?
+
+The answer cites the summary page each claim came from. If the wiki doesn't know, it says so. When an answer is worth keeping, ask Claude to file it as a page.
+
+## Without opening Claude Code
+
+loremd can run Claude Code for you. Add this to `~/.config/loremd/config.toml`:
+
+```toml
+[agent]
+command = 'claude -p --permission-mode acceptEdits --allowedTools "Bash(loremd *)" --add-dir "$LOREMD_WIKI"'
+```
+
+Then steps 4 and 5 are:
+
+```sh
+loremd ingest
+loremd query "What are the three layers of an LLM wiki?"
+```
+
+## From here
+
+| To | Ask Claude, or run |
+|---|---|
+| Bring the wiki up to date | `loremd pull`, then `loremd ingest` |
+| Record something you know that isn't written down | `loremd state "<what you know>"` |
+| See, change or remove sources | `loremd sources`, `loremd sources edit`, `loremd sources remove` |
+| Check citations and links | `loremd lint`, or `loremd lint --llm` to look for contradictions too |
+| See open todos | `loremd todo` |
+
+A source that runs a command or copies local files runs only after you approve it in a terminal. Claude can add one, but only you can approve it.
