@@ -168,6 +168,10 @@ func applyPull(raw, tmp string, res connector.Pull) error {
 			return err
 		}
 	}
+	// An empty folder would block a pulled file of the same name.
+	if err := removeEmptyFolders(raw); err != nil {
+		return err
+	}
 	for _, f := range pulled {
 		b, err := os.ReadFile(filepath.Join(tmp, filepath.FromSlash(f)))
 		if err != nil {
@@ -178,6 +182,34 @@ func applyPull(raw, tmp string, res connector.Pull) error {
 			return err
 		}
 		if err := os.WriteFile(dst, b, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// removeEmptyFolders removes the folders under dir that hold no files, but not dir itself.
+func removeEmptyFolders(dir string) error {
+	var folders []string
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() && path != dir {
+			folders = append(folders, path)
+		}
+		return err
+	})
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	// The walk lists a folder before what's in it, so go backwards to empty parents last.
+	for _, f := range slices.Backward(folders) {
+		entries, err := os.ReadDir(f)
+		if err != nil {
+			return err
+		}
+		if len(entries) > 0 {
+			continue
+		}
+		if err := os.Remove(f); err != nil {
 			return err
 		}
 	}

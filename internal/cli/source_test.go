@@ -283,3 +283,84 @@ func TestSourceWithNothingToPullIsAdded(t *testing.T) {
 		t.Error("summary page not committed")
 	}
 }
+
+// emptyFolders returns the empty folders under dir.
+func emptyFolders(t *testing.T, dir string) []string {
+	t.Helper()
+	var empty []string
+	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || !d.IsDir() || path == dir {
+			return err
+		}
+		entries, err := os.ReadDir(path)
+		if len(entries) == 0 {
+			empty = append(empty, path)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return empty
+}
+
+func TestPullSwapsFoldersAndFiles(t *testing.T) {
+	env(t)
+	dir := newWiki(t, "w")
+	up := upstream(t, "p", map[string]string{"x/y.md": "y\n", "x/deep/z.md": "z\n", "old/deep/a.md": "a\n", "keep.md": "k\n"})
+	mustRun(t, "add", "git", up, "--wiki", dir, "--once", "--yes")
+	raw := filepath.Join(dir, "raw", "p")
+	check := func(want string) {
+		t.Helper()
+		if got := inHead(t, dir, "raw"); got != want {
+			t.Errorf("committed:\n%swant:\n%s", got, want)
+		}
+		if got := emptyFolders(t, raw); len(got) > 0 {
+			t.Errorf("empty folders left: %v", got)
+		}
+		if got := git(t, dir, "status", "--porcelain"); got != "" {
+			t.Errorf("tree not clean:\n%s", got)
+		}
+	}
+
+	// A folder becomes a file, and another folder is gone.
+	git(t, up, "rm", "-rq", "x", "old")
+	change(t, up, map[string]string{"x": "now a file\n"})
+	mustRun(t, "pull", "p", "--wiki", dir)
+	check("raw/p/keep.md\nraw/p/x\n")
+	if read(t, filepath.Join(raw, "x")) != "now a file\n" {
+		t.Error("the new file's content wasn't pulled")
+	}
+
+	// The file becomes a folder again.
+	git(t, up, "rm", "-q", "x")
+	change(t, up, map[string]string{"x/y.md": "y2\n"})
+	mustRun(t, "pull", "p", "--wiki", dir)
+	check("raw/p/keep.md\nraw/p/x/y.md\n")
+	if read(t, filepath.Join(raw, "x", "y.md")) != "y2\n" {
+		t.Error("the new folder's content wasn't pulled")
+	}
+
+	// A pull that finds nothing changed still clears a leftover empty folder.
+	if err := os.MkdirAll(filepath.Join(raw, "left", "over"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, "pull", "p", "--wiki", dir)
+	check("raw/p/keep.md\nraw/p/x/y.md\n")
+}
+
+func TestPullRecoversFromALeftoverEmptyFolder(t *testing.T) {
+	env(t)
+	dir := newWiki(t, "w")
+	up := upstream(t, "p", map[string]string{"keep.md": "k\n"})
+	mustRun(t, "add", "git", up, "--wiki", dir, "--once", "--yes")
+	x := filepath.Join(dir, "raw", "p", "x")
+	if err := os.MkdirAll(filepath.Join(x, "deep"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	change(t, up, map[string]string{"x": "now a file\n"})
+	mustRun(t, "pull", "p", "--wiki", dir)
+	if read(t, x) != "now a file\n" {
+		t.Error("the new file's content wasn't pulled")
+	}
+}
