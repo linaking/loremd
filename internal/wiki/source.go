@@ -43,7 +43,8 @@ type Source struct {
 	Ingested   map[string]string `yaml:"ingested"`
 }
 
-const summaryPageKind = "summary"
+// SummaryPageKind is the built-in page kind that registers a source.
+const SummaryPageKind = "summary"
 
 // Sources reads every summary page.
 func (w *Wiki) Sources() ([]*Source, error) {
@@ -53,7 +54,7 @@ func (w *Wiki) Sources() ([]*Source, error) {
 	}
 	var srcs []*Source
 	for _, p := range pages {
-		if p.PageKind != summaryPageKind {
+		if p.PageKind != SummaryPageKind {
 			continue
 		}
 		s := &Source{Name: p.Name, Path: p.path}
@@ -411,16 +412,9 @@ func (w *Wiki) AddSource(name string, s *Source) error {
 	if _, err := ParseInterval(s.Interval); err != nil {
 		return err
 	}
-	s.Name, s.PageKind, s.Raw, s.Ingested = name, summaryPageKind, "raw/"+Slug(name), map[string]string{}
-	s.Path = filepath.Join(w.Root, summaryPageKind, name+".md")
-	fm, err := yaml.Marshal(s)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(s.Path), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(s.Path, []byte("---\n"+string(fm)+"---\n\n# "+name+"\n"), 0o644)
+	s.Name, s.PageKind, s.Raw, s.Ingested = name, SummaryPageKind, "raw/"+Slug(name), map[string]string{}
+	s.Path = filepath.Join(w.Root, SummaryPageKind, name+".md")
+	return writePage(s.Path, s, "# "+name)
 }
 
 // Edit sets a source's interval and target, unless they're empty, and its

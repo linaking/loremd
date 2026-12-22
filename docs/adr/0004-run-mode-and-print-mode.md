@@ -16,4 +16,5 @@ We chose this so that every action works both from the command line and through 
 
 - A print-mode session spans several processes: the command that opens it, the agent's edits, and `loremd commit`. So the session's lock has to outlive any one process, and an abandoned session needs a visible holder and an explicit `--force` to take over.
 - `loremd commit` is the single place that lints, updates `log.md`, rebuilds `index.md` and commits, whichever mode did the work. It also commits hand edits.
+- In run mode the agent starts outside the wiki, so settings and hooks pushed to the wiki never run. The agent command has to grant access to `$LOREMD_WIKI` itself.
 - Both modes must give the agent the same input and instructions, so the skill and the printed output share one source.

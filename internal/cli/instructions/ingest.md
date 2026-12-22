@@ -7,7 +7,7 @@ Turn the batch above into pages of the wiki. Cover every file in the batch: `lor
 1. Read the wiki's `index.md`, the summary page of each source in the batch, and the pages the batch affects.
 2. Update each source's summary page.
 3. Update the pages the batch's claims belong on, and create the pages that are missing.
-4. Run `loremd commit --wiki {{wiki}}`. If it reports problems, fix them and run it again.
+4. Run `loremd commit --wiki {{wiki}}`. If it reports problems, fix them and run it again. If you have no permission to run it, finish your edits and say so: the session stays open for whoever started you to commit.
 5. Tell the user what changed, and list every unresolved conflict.
 
 If you can't finish, run `loremd commit --abort --wiki {{wiki}}`. It leaves your edits in place and the batch pending.

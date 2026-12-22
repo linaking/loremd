@@ -1,7 +1,6 @@
 package cli
 
 import (
-	_ "embed"
 	"errors"
 	"fmt"
 	"io"
@@ -12,43 +11,87 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// What the agent is told ships in the binary, so it always matches this CLI (ADR 0009).
-var (
-	//go:embed instructions/rules.md
-	rulesDoc string
-	//go:embed instructions/ingest.md
-	ingestDoc string
-)
-
 func ingestCmd() *cobra.Command {
-	var force bool
+	var force, print bool
 	cmd := &cobra.Command{
 		Use:   "ingest",
-		Short: "Open an ingest session: print the next batch of pending raw sources for the agent",
-		Long: `Open an ingest session: print the next batch of pending raw sources for the agent.
+		Short: "Turn the next batch of pending raw sources into pages",
+		Long: `Turn the next batch of pending raw sources into pages, in one session.
 
-The agent edits the wiki's pages, then loremd commit closes the session. Until then
-the session holds the wiki's lock. loremd commit --abort abandons it.`,
+The agent edits the wiki's pages, then the session closes: loremd lints and commits.
+When loremd runs the agent, it closes the session itself. In print mode the agent runs
+loremd commit. An open session holds the wiki's lock. loremd commit --abort abandons it.` + agentHelp,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			w, err := resolve(cmd)
 			if err != nil {
 				return err
 			}
+			command, err := agentCommand(print)
+			if err != nil {
+				return err
+			}
 			if err := lock(cmd, w, "ingest", force); err != nil {
 				return err
 			}
-			opened, err := openIngest(cmd.OutOrStdout(), w)
+			var doc strings.Builder
+			opened, err := openIngest(&doc, w)
+			if err == nil && (!opened || command == "") {
+				_, err = io.WriteString(cmd.OutOrStdout(), doc.String())
+			}
 			if !opened || err != nil {
 				return errors.Join(err, w.Unlock())
 			}
-			return nil
+			if command == "" {
+				return nil
+			}
+			return runIngest(cmd, w, command, doc.String())
 		},
 	}
-	// shortcut: print mode is the only mode, so --print changes nothing until run mode exists (#11).
-	cmd.Flags().Bool("print", false, "print the batch and instructions for the calling agent (the only mode so far)")
+	cmd.Flags().BoolVar(&print, "print", false, "print the batch and instructions for the calling agent, even with an agent command configured")
 	cmd.Flags().BoolVar(&force, "force", false, "remove another holder's lock first, printing whose it was")
 	return cmd
+}
+
+// runIngest has the agent work through the open session, then closes it. An agent that
+// may run commands has often closed it already, because the document tells it to.
+func runIngest(cmd *cobra.Command, w *wiki.Wiki, command, doc string) error {
+	session := w.Session()
+	head, changes, err := w.Snapshot()
+	if err != nil {
+		return errors.Join(err, w.Unlock())
+	}
+	runErr := runAgent(cmd, w, command, doc, cmd.OutOrStdout())
+	s := w.Session()
+	open := s != nil && s.String() == session.String()
+	if runErr != nil {
+		if !open {
+			return runErr
+		}
+		return errors.Join(runErr, errors.New("nothing committed: edits are left in place and the batch is still pending"), w.Unlock())
+	}
+	newHead, newChanges, err := w.Snapshot()
+	if err != nil {
+		return err
+	}
+	switch {
+	case open && newChanges == changes:
+		// Committing would record the batch as ingested, and lose it.
+		return errors.New("the agent changed nothing, so nothing is committed. Check that its command lets it edit the wiki. The session is still open: run loremd commit if the batch needs no changes, or loremd commit --abort to try again")
+	case open:
+		if err := closeSession(cmd, w, s); err != nil {
+			return err
+		}
+	case newHead == head:
+		return errors.New("the agent abandoned the session: nothing committed, and the batch is still pending")
+	default:
+		fmt.Fprintf(cmd.OutOrStdout(), "The agent committed its changes to %s\n", w.Root)
+	}
+	items, _, err := w.NextBatch()
+	if len(items) > 0 {
+		fmt.Fprintln(cmd.OutOrStdout(), "More raw sources are pending. Run loremd ingest again for the next batch.")
+	}
+	return err
 }
 
 // openIngest records the next batch in the lock and prints it. It returns false
@@ -76,16 +119,10 @@ func openIngest(out io.Writer, w *wiki.Wiki) (bool, error) {
 	return true, err
 }
 
-// ingestDocument is the one document an ingest session gives the agent: the rules,
-// the schema, the batch and the instructions.
+// ingestDocument is the document an ingest session gives the agent, with the batch as its input.
 func ingestDocument(w *wiki.Wiki, items []wiki.Item) (string, error) {
-	schema, err := w.Schema()
-	if err != nil {
-		return "", err
-	}
-	root := "'" + strings.ReplaceAll(w.Root, "'", `'\''`) + "'" // quoted for the shell
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s\n%s\n# Batch\n\nThe wiki is at %s\n", strings.ReplaceAll(rulesDoc, "{{wiki}}", root), schema, visible(w.Root))
+	fmt.Fprintf(&b, "# Batch\n\nThe wiki is at %s\n", visible(w.Root))
 	for _, it := range items {
 		page, err := filepath.Rel(w.Root, it.Source.Path)
 		if err != nil {
@@ -114,6 +151,5 @@ func ingestDocument(w *wiki.Wiki, items []wiki.Item) (string, error) {
 			n++
 		}
 	}
-	fmt.Fprintf(&b, "\n%s", strings.ReplaceAll(ingestDoc, "{{wiki}}", root))
-	return b.String(), nil
+	return agentDocument(w, b.String(), ingestDoc)
 }
