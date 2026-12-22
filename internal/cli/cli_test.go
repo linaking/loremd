@@ -250,9 +250,9 @@ func commitCount(t *testing.T, dir string) string {
 func TestCommitHandEditsFromOutsideTheWiki(t *testing.T) {
 	env(t)
 	dir := newWiki(t, "payments")
-	write(t, filepath.Join(dir, "entity", "Ledger.md"), "---\nkind: entity\ndescription: The double-entry store.\n---\n\nBody.\n")
-	write(t, filepath.Join(dir, "concept", "idempotency.md"), "---\nkind: concept\ndescription: Retries are safe.\n---\n")
-	write(t, filepath.Join(dir, "Loose.md"), "No frontmatter.\n")
+	write(t, filepath.Join(dir, "entity", "Ledger.md"), "---\nkind: entity\ndescription: The double-entry store.\n---\n\n- [[idempotency]]\n- [[Loose]]\n")
+	write(t, filepath.Join(dir, "concept", "idempotency.md"), "---\nkind: concept\ndescription: Retries are safe.\nparent: \"[[Ledger]]\"\n---\n")
+	write(t, filepath.Join(dir, "Loose.md"), "No frontmatter, just [[Ledger]].[^1]\n\n[^1]: Stated by Ada Lovelace <ada@example.com>, 2026-12-18\n")
 	write(t, filepath.Join(dir, "raw", "rfc", "notes.md"), "---\nkind: entity\n---\nraw is not a page\n")
 
 	mustRun(t, "commit", "--wiki", "payments")
@@ -311,7 +311,8 @@ func TestCommitFailsFastOnAnotherHoldersLock(t *testing.T) {
 	env(t)
 	dir := newWiki(t, "payments")
 	write(t, filepath.Join(dir, ".loremd", "lock"), "holder = \"grace@laptop\"\noperation = \"ingest\"\n")
-	write(t, filepath.Join(dir, "Page.md"), "x\n")
+	write(t, filepath.Join(dir, "Page.md"), "[[Other]]\n")
+	write(t, filepath.Join(dir, "Other.md"), "[[Page]]\n")
 
 	out, err := run(t, "commit", "--wiki", dir)
 	if err == nil || !strings.Contains(out, "grace@laptop") {
@@ -333,8 +334,8 @@ func TestCommitFailsFastOnAnotherHoldersLock(t *testing.T) {
 func TestCommitAcceptsFrontmatterEdgeCases(t *testing.T) {
 	env(t)
 	dir := newWiki(t, "payments")
-	write(t, filepath.Join(dir, "NoNewline.md"), "---\nkind: concept\ndescription: Ends at the fence.\n---")
-	write(t, filepath.Join(dir, "Empty.md"), "---\n---\nBody.\n")
+	write(t, filepath.Join(dir, "NoNewline.md"), "---\nkind: concept\ndescription: Ends at the fence.\nparent: \"[[Empty]]\"\n---")
+	write(t, filepath.Join(dir, "Empty.md"), "---\n---\n[[NoNewline]]\n")
 	write(t, filepath.Join(dir, "notes", ".drafts", "Hidden.md"), "draft\n")
 
 	mustRun(t, "commit", "--wiki", dir)
@@ -384,4 +385,48 @@ func TestFailedInitCanBeRetried(t *testing.T) {
 	}
 	env(t)
 	mustRun(t, "init", dir, "--name", "w")
+}
+
+func TestCommitRefusesWhenLintFailsAndLeavesEdits(t *testing.T) {
+	env(t)
+	dir := newWiki(t, "payments")
+	page := "---\nkind: entity\n---\n\nAn uncited claim.\n"
+	write(t, filepath.Join(dir, "entity", "Ledger.md"), page)
+	index := read(t, filepath.Join(dir, "index.md"))
+
+	out, err := run(t, "commit", "--wiki", dir)
+	if err == nil || !strings.Contains(out, "entity/Ledger.md:5: claim has no footnote") || !strings.Contains(out, "nothing committed") {
+		t.Fatalf("want lint problems and a refusal, got %v:\n%s", err, out)
+	}
+	if commitCount(t, dir) != "1" || read(t, filepath.Join(dir, "entity", "Ledger.md")) != page || read(t, filepath.Join(dir, "index.md")) != index {
+		t.Error("a failed lint committed or touched the wiki")
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".loremd", "lock")); !os.IsNotExist(err) {
+		t.Errorf("lock not released: %v", err)
+	}
+	if out, err := run(t, "lint", "--wiki", dir); err == nil || !strings.Contains(out, "claim has no footnote") {
+		t.Errorf("lint: want the same problem and an error, got %v:\n%s", err, out)
+	}
+}
+
+func TestMovingAPageToAnotherFolderBreaksNothing(t *testing.T) {
+	env(t)
+	dir := newWiki(t, "payments")
+	write(t, filepath.Join(dir, "summary", "RFC 12.md"), "---\nkind: summary\n---\n")
+	write(t, filepath.Join(dir, "entity", "Payments.md"), "---\nkind: entity\n---\n\nPayments use the [[ledger]].[^1]\n\n[^1]: [[RFC 12]]\n")
+	write(t, filepath.Join(dir, "entity", "Ledger.md"), "---\nkind: entity\nparent: \"[[Payments]]\"\n---\n")
+	mustRun(t, "commit", "--wiki", dir)
+
+	if err := os.MkdirAll(filepath.Join(dir, "money", "core"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"entity/Ledger.md", "summary/RFC 12.md"} {
+		if err := os.Rename(filepath.Join(dir, f), filepath.Join(dir, "money", "core", filepath.Base(f))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out := mustRun(t, "lint", "--wiki", dir); out != "No problems found.\n" {
+		t.Errorf("lint after a move:\n%s", out)
+	}
+	mustRun(t, "commit", "--wiki", dir)
 }

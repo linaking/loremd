@@ -27,7 +27,7 @@ func commitCmd() *cobra.Command {
 	var force bool
 	cmd := &cobra.Command{
 		Use:   "commit",
-		Short: "Commit hand edits: rebuild index.md, append to log.md, commit once",
+		Short: "Commit hand edits: lint, rebuild index.md, append to log.md, commit once",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			w, err := resolve(cmd)
@@ -39,6 +39,9 @@ func commitCmd() *cobra.Command {
 			}
 			defer func() { err = errors.Join(err, w.Unlock()) }()
 
+			if err := lintWiki(cmd.OutOrStdout(), w); err != nil {
+				return fmt.Errorf("%w; nothing committed, edits left in place", err)
+			}
 			changes, committed, err := w.Commit("edit", "hand edits")
 			if err != nil {
 				return err

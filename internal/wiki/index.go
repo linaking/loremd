@@ -20,6 +20,8 @@ type page struct {
 	path        string
 	PageKind    string `yaml:"kind"`
 	Description string `yaml:"description"`
+	Parent      any    `yaml:"parent"` // a string when written right: "[[Payments]]"
+	Proposed    bool   `yaml:"proposed"`
 }
 
 // isPagePath reports whether a wiki-relative, slash-separated path is a page.
