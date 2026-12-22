@@ -3,10 +3,15 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
+	"charm.land/huh/v2"
 	"github.com/linaking/loremd/internal/connector"
 	"github.com/linaking/loremd/internal/wiki"
 	"github.com/spf13/cobra"
@@ -83,6 +88,17 @@ func addCmd() *cobra.Command {
 			src := &wiki.Source{SourceKind: sourceKind, Target: target, Interval: interval, Proposed: proposed}
 			if err := w.AddSource(name, src); err != nil {
 				return err
+			}
+			approved, err := approve(out, w, src, c)
+			if err != nil {
+				return errors.Join(err, w.RemoveSource(src))
+			}
+			if !approved {
+				if _, _, err := w.Commit("add", name, src); err != nil {
+					return err
+				}
+				fmt.Fprintf(out, "Added %s without pulling it: %s\n", name, unapprovedHint)
+				return nil
 			}
 			if err := w.Pull(src, c, time.Now()); err != nil {
 				return errors.Join(err, w.RemoveSource(src))
@@ -162,6 +178,40 @@ func sourceName(w *wiki.Wiki, title string) (string, error) {
 	return "", fmt.Errorf("no free name for the summary page (tried %q and %q); pass --name", title, suggestion)
 }
 
+const unapprovedHint = "not approved on this machine. A person can approve it by running `loremd pull <source>` in a terminal."
+
+// approve reports whether s may run on this machine, asking the person at the
+// terminal if nobody has approved its exact target yet. Without a terminal the
+// answer is no, and no flag changes that: the agent can pass any flag (ADR 0008).
+func approve(out io.Writer, w *wiki.Wiki, s *wiki.Source, c connector.Connector) (bool, error) {
+	ok, err := w.Approved(s)
+	if ok || err != nil || !interactive() {
+		return ok, err
+	}
+	a, ok := c.(connector.Approvable)
+	if !ok {
+		return false, fmt.Errorf("a %s source can't be approved", s.SourceKind)
+	}
+	text, err := a.ApprovalText(s.Target)
+	if err != nil {
+		return false, err
+	}
+	fmt.Fprintf(out, "\n%s is a %s source:\n\n  %s\n\n", visible(s.Name), s.SourceKind, visible(text))
+	if ok, err := askConfirm("Run this on this machine?"); err != nil || !ok {
+		return false, err
+	}
+	return true, w.Approve(s, time.Now())
+}
+
+// visible quotes a string holding anything that doesn't print, such as an escape
+// sequence, so a pushed target can't hide part of itself from the person approving it.
+func visible(s string) string {
+	if strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) || !utf8.ValidString(s) {
+		return strconv.Quote(s)
+	}
+	return s
+}
+
 func pullCmd() *cobra.Command {
 	var force bool
 	cmd := &cobra.Command{
@@ -184,8 +234,8 @@ func pullCmd() *cobra.Command {
 			}
 			now := time.Now()
 			out, errOut := cmd.OutOrStdout(), cmd.ErrOrStderr()
-			var due, pulled, failed []string
-			var pulledSrcs []*wiki.Source
+			var due, pulledSrcs []*wiki.Source
+			var pulled, failed, unapproved []string
 			fail := func(s *wiki.Source, err error) {
 				fmt.Fprintf(errOut, "%s: %v\n", s.Name, err)
 				failed = append(failed, s.Name)
@@ -206,7 +256,34 @@ func pullCmd() *cobra.Command {
 				if !isDue && len(args) == 0 {
 					continue
 				}
-				due = append(due, s.Name)
+				due = append(due, s)
+			}
+			if len(due) == 0 && len(failed) == 0 {
+				fmt.Fprintln(out, "Nothing is due.")
+				return nil
+			}
+			// Ask for every approval before pulling anything, so quitting at a
+			// prompt leaves no pulled source uncommitted.
+			var ready []*wiki.Source
+			for _, s := range due {
+				c, err := connector.Get(s.SourceKind)
+				if err != nil {
+					fail(s, err)
+					continue
+				}
+				ok, err := approve(out, w, s, c)
+				switch {
+				case errors.Is(err, huh.ErrUserAborted):
+					return err
+				case err != nil:
+					fail(s, err)
+				case ok:
+					ready = append(ready, s)
+				default:
+					unapproved = append(unapproved, s.Name)
+				}
+			}
+			for _, s := range ready {
 				c, err := connector.Get(s.SourceKind)
 				if err == nil {
 					err = w.Pull(s, c, now)
@@ -218,9 +295,8 @@ func pullCmd() *cobra.Command {
 				pulled = append(pulled, s.Name)
 				pulledSrcs = append(pulledSrcs, s)
 			}
-			if len(due) == 0 && len(failed) == 0 {
-				fmt.Fprintln(out, "Nothing is due.")
-				return nil
+			if len(unapproved) > 0 {
+				fmt.Fprintf(errOut, "Skipped %s: %s\n", strings.Join(unapproved, ", "), unapprovedHint)
 			}
 			if len(pulled) > 0 {
 				_, committed, err := w.Commit("pull", strings.Join(pulled, ", "), pulledSrcs...)

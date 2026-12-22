@@ -5,7 +5,6 @@ package connector
 import (
 	"encoding/json"
 	"fmt"
-	"maps"
 	"slices"
 )
 
@@ -52,11 +51,27 @@ type Connector interface {
 	Pull(req Request) (Pull, error)
 }
 
+// Approvable is a connector whose sources a person must approve on each machine
+// before they run (ADR 0008).
+type Approvable interface {
+	// ApprovalText is what the person is shown: exactly what would run or be copied.
+	ApprovalText(target string) (string, error)
+}
+
 // builtins are the built-in connectors by source kind.
-var builtins = map[string]Connector{"git": Git{}}
+var builtins = map[string]Connector{"git": Git{}, "command": Command{}, "file": File{}}
+
+// sourceKinds is the order to offer them in: git first, as the one that needs no approval.
+var sourceKinds = []string{"git", "command", "file"}
 
 // SourceKinds lists the built-in source kinds.
-func SourceKinds() []string { return slices.Sorted(maps.Keys(builtins)) }
+func SourceKinds() []string { return slices.Clone(sourceKinds) }
+
+// NeedsApproval reports whether a source kind's sources need an approval to run.
+func NeedsApproval(sourceKind string) bool {
+	_, ok := builtins[sourceKind].(Approvable)
+	return ok
+}
 
 // Get returns the connector for a source kind.
 func Get(sourceKind string) (Connector, error) {

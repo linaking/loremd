@@ -10,12 +10,14 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-// UserConfig is the per-machine config: wiki names and the default wiki.
+// UserConfig is the per-machine config: wiki names, the default wiki and approvals.
 // A wiki never stores its own path, so the same wiki can be mounted at
 // different paths on different machines (architecture decision 4).
 type UserConfig struct {
 	Default string            `toml:"default,omitempty"`
 	Wikis   map[string]string `toml:"wikis"`
+	// Approvals are the command and file sources a person let run on this machine.
+	Approvals []Approval `toml:"approvals,omitempty"`
 }
 
 // UserConfigPath is $XDG_CONFIG_HOME/loremd/config.toml, else ~/.config/loremd/config.toml.
