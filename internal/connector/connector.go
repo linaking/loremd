@@ -99,9 +99,9 @@ var sourceKinds = []string{"git", "command", "file"}
 // PATH. It runs none of them, so a candidate may still fail the handshake.
 func SourceKinds() []string {
 	kinds := slices.Clone(sourceKinds)
-	for _, k := range candidates() {
-		if !slices.Contains(kinds, k) {
-			kinds = append(kinds, k)
+	for _, c := range candidates() {
+		if !slices.Contains(kinds, c.kind) {
+			kinds = append(kinds, c.kind)
 		}
 	}
 	return kinds
