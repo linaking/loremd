@@ -426,7 +426,7 @@ func TestKnownUncitedClaimsLetCommitThrough(t *testing.T) {
 	}
 	file := filepath.Join(dir, "uncited.txt")
 	recorded := read(t, file)
-	if out, err := run(t, "lint", "--wiki", dir, "--record-uncited"); err == nil || read(t, file) != recorded {
+	if out, err := run(t, "lint", "--wiki", dir, "--record-uncited"); err == nil || read(t, file) != recorded || commitCount(t, dir) != "2" {
 		t.Fatalf("a second --record-uncited succeeded or changed the file:\n%s", out)
 	}
 	out = mustRun(t, "lint", "--wiki", dir)
@@ -446,6 +446,17 @@ func TestKnownUncitedClaimsLetCommitThrough(t *testing.T) {
 	mustRun(t, "commit", "--wiki", dir)
 	if got := strings.Count(read(t, file), " Ledger\n"); got != 1 || git(t, dir, "status", "--porcelain") != "" {
 		t.Errorf("want 1 entry left and a clean tree, got %d:\n%s", got, read(t, file))
+	}
+
+	// Editing the last recorded claim fails commit; deleting it removes the file.
+	write(t, ledger, "---\nkind: overview\n---\n\nOld claim one, edited.\n\n[[Ledger]]\n")
+	if out, err := run(t, "commit", "--wiki", dir); err == nil || !strings.Contains(out, "Ledger.md:5: claim has no footnote") {
+		t.Fatalf("want the edited claim refused, got %v:\n%s", err, out)
+	}
+	write(t, ledger, "---\nkind: overview\n---\n\n[[Ledger]]\n")
+	mustRun(t, "commit", "--wiki", dir)
+	if _, err := os.Stat(file); !os.IsNotExist(err) || git(t, dir, "status", "--porcelain") != "" {
+		t.Errorf("want uncited.txt gone and a clean tree: %v\n%s", err, git(t, dir, "status", "--porcelain"))
 	}
 }
 
