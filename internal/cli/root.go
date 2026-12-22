@@ -1,0 +1,118 @@
+// Package cli is loremd's command tree.
+package cli
+
+import (
+	"fmt"
+	"path/filepath"
+
+	"github.com/linaking/loremd/internal/wiki"
+	"github.com/spf13/cobra"
+)
+
+func NewRoot() *cobra.Command {
+	root := &cobra.Command{
+		Use:           "loremd",
+		Short:         "An LLM-written wiki of your domain, where every claim cites its source",
+		SilenceUsage:  true,
+		SilenceErrors: false,
+	}
+	root.PersistentFlags().String("wiki", "", "wiki to act on, by name or path")
+	root.AddCommand(initCmd(), schemaCmd(), wikiCmd(), commitCmd())
+	return root
+}
+
+// resolve finds the wiki a command acts on.
+func resolve(cmd *cobra.Command) (*wiki.Wiki, error) {
+	flag, _ := cmd.Flags().GetString("wiki")
+	return wiki.Resolve(flag)
+}
+
+func schemaCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "schema",
+		Short: "Print the page kinds and schema.md",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			w, err := resolve(cmd)
+			if err != nil {
+				return err
+			}
+			s, err := w.Schema()
+			if err != nil {
+				return err
+			}
+			fmt.Fprint(cmd.OutOrStdout(), s)
+			return nil
+		},
+	}
+}
+
+func initCmd() *cobra.Command {
+	var name string
+	var makeDefault bool
+	cmd := &cobra.Command{
+		Use:   "init [dir]",
+		Short: "Start a wiki, optionally as the default",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			var dir string
+			var err error
+			switch {
+			case len(args) == 1:
+				dir = args[0]
+			case interactive():
+				if dir, err = askString("Where should the wiki live?", "."); err != nil {
+					return err
+				}
+			default:
+				return missing("the wiki's directory")
+			}
+			abs, err := filepath.Abs(dir)
+			if err != nil {
+				return err
+			}
+			if !cmd.Flags().Changed("name") {
+				name = filepath.Base(abs)
+				if interactive() {
+					if name, err = askString("Name for this wiki", name); err != nil {
+						return err
+					}
+				}
+			}
+			if !cmd.Flags().Changed("default") && interactive() {
+				if makeDefault, err = askConfirm("Make it the default wiki?"); err != nil {
+					return err
+				}
+			}
+
+			uc, err := wiki.LoadUserConfig()
+			if err != nil {
+				return err
+			}
+			if _, taken := uc.Wikis[name]; taken {
+				return fmt.Errorf("a wiki named %q already exists; pass another --name", name)
+			}
+			w, err := wiki.Init(abs, name)
+			if err != nil {
+				return err
+			}
+			if err := uc.AddWiki(name, w.Root); err != nil {
+				return err
+			}
+			if makeDefault {
+				uc.Default = name
+			}
+			if err := uc.Save(); err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "Started wiki %s at %s\n", name, w.Root)
+			if makeDefault {
+				fmt.Fprintf(cmd.OutOrStdout(), "It's now the default wiki.\n")
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&name, "name", "", "name for the wiki in your user config (default: the directory name)")
+	cmd.Flags().BoolVar(&makeDefault, "default", false, "make it the default wiki")
+	return cmd
+}

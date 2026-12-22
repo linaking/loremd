@@ -1,0 +1,331 @@
+package cli_test
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/linaking/loremd/internal/cli"
+)
+
+// env isolates a test from the real user config and git identity.
+func env(t *testing.T) {
+	t.Helper()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("LOREMD_WIKI", "")
+	t.Setenv("GIT_AUTHOR_NAME", "Ada Lovelace")
+	t.Setenv("GIT_AUTHOR_EMAIL", "ada@example.com")
+	t.Setenv("GIT_COMMITTER_NAME", "Ada Lovelace")
+	t.Setenv("GIT_COMMITTER_EMAIL", "ada@example.com")
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Chdir(t.TempDir())
+}
+
+func run(t *testing.T, args ...string) (string, error) {
+	t.Helper()
+	var out bytes.Buffer
+	root := cli.NewRoot()
+	root.SetArgs(args)
+	root.SetOut(&out)
+	root.SetErr(&out)
+	err := root.Execute()
+	return out.String(), err
+}
+
+func mustRun(t *testing.T, args ...string) string {
+	t.Helper()
+	out, err := run(t, args...)
+	if err != nil {
+		t.Fatalf("loremd %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return out
+}
+
+func git(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return string(out)
+}
+
+func read(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func write(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// newWiki inits a wiki in a fresh directory outside the cwd and returns its path.
+func newWiki(t *testing.T, name string, extra ...string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), name)
+	mustRun(t, append([]string{"init", dir, "--name", name}, extra...)...)
+	return dir
+}
+
+func TestInitCreatesWikiAndFirstCommit(t *testing.T) {
+	env(t)
+	dir := newWiki(t, "payments")
+
+	toml := read(t, filepath.Join(dir, "loremd.toml"))
+	for _, want := range []string{"id = ", `"entity"`, `"concept"`, `"comparison"`, `"overview"`, `"synthesis"`, `"summary"`, "batch_bytes = 150000", "split_bytes = 500000"} {
+		if !strings.Contains(toml, want) {
+			t.Errorf("loremd.toml missing %q:\n%s", want, toml)
+		}
+	}
+	for _, f := range []string{"schema.md", "index.md", "log.md", ".gitignore"} {
+		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
+			t.Errorf("missing %s: %v", f, err)
+		}
+	}
+	if got := git(t, dir, "rev-list", "--count", "HEAD"); strings.TrimSpace(got) != "1" {
+		t.Errorf("want 1 commit, got %s", got)
+	}
+	if st := git(t, dir, "status", "--porcelain"); st != "" {
+		t.Errorf("working tree not clean after init:\n%s", st)
+	}
+	if !strings.Contains(read(t, filepath.Join(dir, "log.md")), "] init | payments") {
+		t.Errorf("log.md has no init entry:\n%s", read(t, filepath.Join(dir, "log.md")))
+	}
+}
+
+func TestInitRefusesExistingWiki(t *testing.T) {
+	env(t)
+	dir := newWiki(t, "payments")
+	if _, err := run(t, "init", dir, "--name", "again"); err == nil {
+		t.Fatal("second init succeeded")
+	}
+}
+
+func TestInitGeneratesDistinctIDs(t *testing.T) {
+	env(t)
+	a := read(t, filepath.Join(newWiki(t, "a"), "loremd.toml"))
+	b := read(t, filepath.Join(newWiki(t, "b"), "loremd.toml"))
+	if strings.SplitN(a, "\n", 2)[0] == strings.SplitN(b, "\n", 2)[0] {
+		t.Fatalf("ids match: %q", strings.SplitN(a, "\n", 2)[0])
+	}
+}
+
+// schemaOf reports which wiki `loremd schema` resolved to, by a marker in its schema.md.
+func schemaOf(t *testing.T, args ...string) string {
+	t.Helper()
+	out := mustRun(t, append([]string{"schema"}, args...)...)
+	for _, line := range strings.Split(out, "\n") {
+		if m, ok := strings.CutPrefix(line, "marker: "); ok {
+			return m
+		}
+	}
+	t.Fatalf("no marker in schema output:\n%s", out)
+	return ""
+}
+
+func markedWiki(t *testing.T, name string, extra ...string) string {
+	t.Helper()
+	dir := newWiki(t, name, extra...)
+	write(t, filepath.Join(dir, "schema.md"), "# Schema\n\nmarker: "+name+"\n")
+	return dir
+}
+
+func TestSchemaPrintsKindsAndRules(t *testing.T) {
+	env(t)
+	dir := markedWiki(t, "payments")
+	out := mustRun(t, "schema", "--wiki", dir)
+	for _, want := range []string{"- entity: ", "- summary: Built in.", "marker: payments"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("schema output missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestWikiResolutionOrder(t *testing.T) {
+	env(t)
+	flagW := markedWiki(t, "flag")
+	envW := markedWiki(t, "env")
+	cwdW := markedWiki(t, "cwd")
+	markedWiki(t, "dflt", "--default")
+
+	if got := schemaOf(t); got != "dflt" {
+		t.Errorf("outside any wiki: got %s, want the default wiki", got)
+	}
+	t.Chdir(filepath.Join(cwdW))
+	if err := os.MkdirAll("deep/er", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir("deep/er")
+	if got := schemaOf(t); got != "cwd" {
+		t.Errorf("inside a wiki: got %s, want the containing wiki", got)
+	}
+	t.Setenv("LOREMD_WIKI", envW)
+	if got := schemaOf(t); got != "env" {
+		t.Errorf("LOREMD_WIKI set: got %s", got)
+	}
+	if got := schemaOf(t, "--wiki", flagW); got != "flag" {
+		t.Errorf("--wiki path: got %s", got)
+	}
+	if got := schemaOf(t, "--wiki", "cwd"); got != "cwd" {
+		t.Errorf("--wiki name: got %s", got)
+	}
+	t.Setenv("LOREMD_WIKI", "flag")
+	if got := schemaOf(t); got != "flag" {
+		t.Errorf("LOREMD_WIKI by name: got %s", got)
+	}
+}
+
+func TestNoWikiFound(t *testing.T) {
+	env(t)
+	if out, err := run(t, "schema"); err == nil || !strings.Contains(out, "no wiki") {
+		t.Fatalf("want a no-wiki error, got %v:\n%s", err, out)
+	}
+	if _, err := run(t, "schema", "--wiki", "nope"); err == nil {
+		t.Fatal("unknown --wiki succeeded")
+	}
+}
+
+func TestWikiCommands(t *testing.T) {
+	env(t)
+	dir := newWiki(t, "payments")
+
+	mustRun(t, "wiki", "add", "pay2", dir)
+	if _, err := run(t, "wiki", "add", "pay2", dir); err == nil {
+		t.Error("adding a taken name succeeded")
+	}
+	if _, err := run(t, "wiki", "add", "bogus", t.TempDir()); err == nil {
+		t.Error("adding a non-wiki succeeded")
+	}
+	mustRun(t, "wiki", "default", "pay2")
+	out := mustRun(t, "wiki", "list")
+	if !strings.Contains(out, "payments") || !strings.Contains(out, "pay2") || !strings.Contains(out, dir) {
+		t.Errorf("list missing wikis:\n%s", out)
+	}
+	if !strings.Contains(out, "* pay2") {
+		t.Errorf("list doesn't mark the default:\n%s", out)
+	}
+	if _, err := run(t, "wiki", "default", "nope"); err == nil {
+		t.Error("defaulting to an unknown name succeeded")
+	}
+
+	mustRun(t, "wiki", "remove", "pay2")
+	out = mustRun(t, "wiki", "list")
+	if strings.Contains(out, "pay2") {
+		t.Errorf("removed wiki still listed:\n%s", out)
+	}
+	if _, err := run(t, "schema"); err == nil {
+		t.Error("removing the default wiki left it as the default")
+	}
+	if _, err := run(t, "wiki", "remove", "pay2"); err == nil {
+		t.Error("removing an unknown name succeeded")
+	}
+}
+
+func TestWikiCommandsNeedArgsWithoutTerminal(t *testing.T) {
+	env(t)
+	for _, args := range [][]string{{"init"}, {"wiki", "add"}, {"wiki", "remove"}, {"wiki", "default"}} {
+		if out, err := run(t, args...); err == nil || !strings.Contains(out, "missing") {
+			t.Errorf("loremd %v: want a missing-argument error, got %v:\n%s", args, err, out)
+		}
+	}
+}
+
+func commitCount(t *testing.T, dir string) string {
+	return strings.TrimSpace(git(t, dir, "rev-list", "--count", "HEAD"))
+}
+
+func TestCommitHandEditsFromOutsideTheWiki(t *testing.T) {
+	env(t)
+	dir := newWiki(t, "payments")
+	write(t, filepath.Join(dir, "entity", "Ledger.md"), "---\nkind: entity\ndescription: The double-entry store.\n---\n\nBody.\n")
+	write(t, filepath.Join(dir, "concept", "idempotency.md"), "---\nkind: concept\ndescription: Retries are safe.\n---\n")
+	write(t, filepath.Join(dir, "Loose.md"), "No frontmatter.\n")
+	write(t, filepath.Join(dir, "raw", "rfc", "notes.md"), "---\nkind: entity\n---\nraw is not a page\n")
+
+	mustRun(t, "commit", "--wiki", "payments")
+
+	wantIndex := `# Index
+
+## entity
+
+- [[Ledger]]: The double-entry store.
+
+## concept
+
+- [[idempotency]]: Retries are safe.
+
+## (no kind)
+
+- [[Loose]]
+`
+	if got := read(t, filepath.Join(dir, "index.md")); got != wantIndex {
+		t.Errorf("index.md:\n%s\nwant:\n%s", got, wantIndex)
+	}
+	log := read(t, filepath.Join(dir, "log.md"))
+	for _, want := range []string{"] edit | hand edits\n", "- created [[Ledger]]\n", "- created [[idempotency]]\n", "- created [[Loose]]\n"} {
+		if !strings.Contains(log, want) {
+			t.Errorf("log.md missing %q:\n%s", want, log)
+		}
+	}
+	if strings.Contains(log, "notes") {
+		t.Errorf("log.md lists a raw file as a page:\n%s", log)
+	}
+	if commitCount(t, dir) != "2" || git(t, dir, "status", "--porcelain") != "" {
+		t.Errorf("want 2 commits and a clean tree, got %s commits:\n%s", commitCount(t, dir), git(t, dir, "status", "--porcelain"))
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".loremd", "lock")); !os.IsNotExist(err) {
+		t.Errorf("lock not released: %v", err)
+	}
+
+	// Unchanged wiki: the index rebuilds byte-identical, so there's nothing to commit.
+	out := mustRun(t, "commit", "--wiki", "payments")
+	if !strings.Contains(out, "Nothing to commit") || commitCount(t, dir) != "2" {
+		t.Errorf("unchanged wiki committed (%s commits):\n%s", commitCount(t, dir), out)
+	}
+
+	write(t, filepath.Join(dir, "entity", "Ledger.md"), "---\nkind: entity\ndescription: Changed.\n---\n")
+	if err := os.Remove(filepath.Join(dir, "Loose.md")); err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, "commit", "--wiki", dir)
+	log = read(t, filepath.Join(dir, "log.md"))
+	if !strings.Contains(log, "- deleted [[Loose]]\n") || !strings.Contains(log, "- updated [[Ledger]]\n") {
+		t.Errorf("log.md missing update/delete:\n%s", log)
+	}
+}
+
+func TestCommitFailsFastOnAnotherHoldersLock(t *testing.T) {
+	env(t)
+	dir := newWiki(t, "payments")
+	write(t, filepath.Join(dir, ".loremd", "lock"), "holder = \"grace@laptop\"\noperation = \"ingest\"\n")
+	write(t, filepath.Join(dir, "Page.md"), "x\n")
+
+	out, err := run(t, "commit", "--wiki", dir)
+	if err == nil || !strings.Contains(out, "grace@laptop") {
+		t.Fatalf("want a lock error naming the holder, got %v:\n%s", err, out)
+	}
+	if commitCount(t, dir) != "1" {
+		t.Fatal("committed despite the lock")
+	}
+	if !strings.Contains(read(t, filepath.Join(dir, ".loremd", "lock")), "grace@laptop") {
+		t.Fatal("another holder's lock was touched without --force")
+	}
+
+	out = mustRun(t, "commit", "--wiki", dir, "--force")
+	if !strings.Contains(out, "grace@laptop") || commitCount(t, dir) != "2" {
+		t.Fatalf("--force didn't report the old holder and commit:\n%s", out)
+	}
+}
