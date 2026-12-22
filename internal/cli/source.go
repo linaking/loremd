@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"time"
@@ -60,9 +62,16 @@ func addCmd() *cobra.Command {
 				return err
 			}
 			out := cmd.OutOrStdout()
-			fmt.Fprintf(out, "%s would pull %d file(s):\n", p.Title, len(p.Files))
-			for _, f := range p.Files {
-				fmt.Fprintf(out, "  %s\n", f)
+			if len(p.Calls) > 0 {
+				fmt.Fprintf(out, "%s needs the agent, which would start with %d call(s):\n", p.Title, len(p.Calls))
+				for _, c := range p.Calls {
+					fmt.Fprintf(out, "  %s %s\n", c.Tool, c.Arguments)
+				}
+			} else {
+				fmt.Fprintf(out, "%s would pull %d file(s):\n", p.Title, len(p.Files))
+				for _, f := range p.Files {
+					fmt.Fprintf(out, "  %s\n", f)
+				}
 			}
 			if !cmd.Flags().Changed("name") {
 				if name, err = sourceName(w, p.Title); err != nil {
@@ -84,11 +93,17 @@ func addCmd() *cobra.Command {
 			if err := w.AddSource(name, src); err != nil {
 				return err
 			}
-			if err := w.Pull(src, c, time.Now()); err != nil {
+			err = w.Pull(src, c, time.Now())
+			var needs *wiki.NeedsAgentError
+			if err != nil && !errors.As(err, &needs) {
 				return errors.Join(err, w.RemoveSource(src))
 			}
 			if _, _, err := w.Commit("add", name, src); err != nil {
 				return err
+			}
+			if needs != nil {
+				fmt.Fprintf(out, "Added %s. It isn't pulled yet: 1 source needs the agent (loremd pull --pending)\n", name)
+				return nil
 			}
 			fmt.Fprintf(out, "Added %s and pulled it into %s\n", name, src.Raw)
 			return nil
@@ -163,56 +178,68 @@ func sourceName(w *wiki.Wiki, title string) (string, error) {
 }
 
 func pullCmd() *cobra.Command {
-	var force bool
+	var force, pending, deliver bool
 	cmd := &cobra.Command{
 		Use:   "pull [source]",
 		Short: "Pull what's due from every source, or pull one source now",
-		Args:  cobra.MaximumNArgs(1),
+		Long: `Pull what's due from every source, or pull one source now.
+
+Some sources can only be reached by the agent, through MCP. A pull writes nothing
+for those and counts them. The agent finishes them in two steps:
+
+  loremd pull --pending [source]   prints the calls to make, as JSON:
+      [{"source": ..., "calls": [{"tool": ..., "arguments": {...}}], "state": ...}]
+  loremd pull --deliver <source>   reads what the calls returned, as JSON on stdin:
+      {"results": [{"tool": ..., "arguments": {...}, "result": ...}], "state": ...}
+
+Hand "state" back as it was printed, if it was. --deliver either pulls the source or
+prints another round of calls in the same form as --pending.`,
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
+			if deliver && len(args) == 0 {
+				return errors.New("--deliver needs the source's name")
+			}
 			w, err := resolve(cmd)
 			if err != nil {
 				return err
+			}
+			if pending {
+				return printPending(cmd, w, args)
+			}
+			var delivery connector.Delivery
+			if deliver {
+				// Read before locking, so a slow agent doesn't hold the lock.
+				if delivery, err = readDelivery(cmd.InOrStdin()); err != nil {
+					return err
+				}
 			}
 			if err := lock(cmd, w, "pull", force); err != nil {
 				return err
 			}
 			defer func() { err = errors.Join(err, w.Unlock()) }()
 
-			srcs, err := w.Sources()
+			now := time.Now()
+			var failed failures
+			due, err := sourcesToPull(cmd, w, args, now, &failed)
 			if err != nil {
 				return err
 			}
-			now := time.Now()
-			out, errOut := cmd.OutOrStdout(), cmd.ErrOrStderr()
-			var due, pulled, failed []string
+			out := cmd.OutOrStdout()
+			var pulled []string
 			var pulledSrcs []*wiki.Source
-			fail := func(s *wiki.Source, err error) {
-				fmt.Fprintf(errOut, "%s: %v\n", s.Name, err)
-				failed = append(failed, s.Name)
-			}
-			if len(args) == 1 {
-				i := slices.IndexFunc(srcs, func(s *wiki.Source) bool { return strings.EqualFold(s.Name, args[0]) })
-				if i < 0 {
-					return fmt.Errorf("no source named %q", args[0])
-				}
-				srcs = srcs[i : i+1]
-			}
-			for _, s := range srcs {
-				isDue, err := s.Due(now)
-				if err != nil {
-					fail(s, err)
-					continue
-				}
-				if !isDue && len(args) == 0 {
-					continue
-				}
-				due = append(due, s.Name)
+			var waiting []pendingSource
+			for _, s := range due {
 				c, err := connector.Get(s.SourceKind)
 				if err == nil {
-					err = w.Pull(s, c, now)
+					err = w.Deliver(s, c, delivery, now)
+				}
+				var needs *wiki.NeedsAgentError
+				if errors.As(err, &needs) {
+					waiting = append(waiting, pendingSource{s.Name, needs.Round})
+					continue
 				}
 				if err != nil {
-					fail(s, err)
+					failed.add(cmd, s, err)
 					continue
 				}
 				pulled = append(pulled, s.Name)
@@ -233,12 +260,129 @@ func pullCmd() *cobra.Command {
 					fmt.Fprintf(out, "Nothing new from %s\n", strings.Join(pulled, ", "))
 				}
 			}
-			if len(failed) > 0 {
-				return fmt.Errorf("%d source(s) failed and will be retried next time: %s", len(failed), strings.Join(failed, ", "))
+			switch {
+			case len(waiting) > 0 && deliver:
+				return printCalls(out, waiting)
+			case len(waiting) == 1:
+				fmt.Fprintf(out, "1 source needs the agent (loremd pull --pending): %s\n", waiting[0].Source)
+			case len(waiting) > 1:
+				var names []string
+				for _, p := range waiting {
+					names = append(names, p.Source)
+				}
+				fmt.Fprintf(out, "%d sources need the agent (loremd pull --pending): %s\n", len(waiting), strings.Join(names, ", "))
 			}
-			return nil
+			if len(failed) > 0 && deliver {
+				return fmt.Errorf("%s wasn't pulled", failed[0])
+			}
+			return failed.err()
 		},
 	}
 	cmd.Flags().BoolVar(&force, "force", false, "remove another holder's lock first, printing whose it was")
+	cmd.Flags().BoolVar(&pending, "pending", false, "print the calls the agent must make, as JSON, and change nothing")
+	cmd.Flags().BoolVar(&deliver, "deliver", false, "finish pulling a source with the results of the agent's calls, as JSON on stdin")
+	cmd.MarkFlagsMutuallyExclusive("pending", "deliver")
 	return cmd
+}
+
+// failures names the sources that failed in one pull.
+type failures []string
+
+func (f *failures) add(cmd *cobra.Command, s *wiki.Source, err error) {
+	fmt.Fprintf(cmd.ErrOrStderr(), "%s: %v\n", s.Name, err)
+	*f = append(*f, s.Name)
+}
+
+func (f failures) err() error {
+	if len(f) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%d source(s) failed and will be retried next time: %s", len(f), strings.Join(f, ", "))
+}
+
+// sourcesToPull is the source named in args, due or not, or else every source that's due.
+func sourcesToPull(cmd *cobra.Command, w *wiki.Wiki, args []string, now time.Time, failed *failures) ([]*wiki.Source, error) {
+	srcs, err := w.Sources()
+	if err != nil {
+		return nil, err
+	}
+	if len(args) == 1 {
+		i := slices.IndexFunc(srcs, func(s *wiki.Source) bool { return strings.EqualFold(s.Name, args[0]) })
+		if i < 0 {
+			return nil, fmt.Errorf("no source named %q", args[0])
+		}
+		srcs = srcs[i : i+1]
+	}
+	var due []*wiki.Source
+	for _, s := range srcs {
+		isDue, err := s.Due(now)
+		if err != nil {
+			failed.add(cmd, s, err)
+		} else if isDue || len(args) == 1 {
+			due = append(due, s)
+		}
+	}
+	return due, nil
+}
+
+// pendingSource is a source waiting for the agent, as --pending prints it.
+type pendingSource struct {
+	Source string `json:"source"`
+	connector.Round
+}
+
+// printPending asks the connectors again which calls they need. The same target
+// and pull record give the same calls, so nothing pending is ever stored.
+func printPending(cmd *cobra.Command, w *wiki.Wiki, args []string) error {
+	var failed failures
+	due, err := sourcesToPull(cmd, w, args, time.Now(), &failed)
+	if err != nil {
+		return err
+	}
+	waiting := []pendingSource{}
+	for _, s := range due {
+		if connector.BuiltIn(s.SourceKind) {
+			continue // never needs the agent, so don't pull it just to find out
+		}
+		c, err := connector.Get(s.SourceKind)
+		if err != nil {
+			failed.add(cmd, s, err)
+			continue
+		}
+		round, err := w.Pending(s, c)
+		if err != nil {
+			failed.add(cmd, s, err)
+		} else if round != nil {
+			waiting = append(waiting, pendingSource{s.Name, *round})
+		}
+	}
+	return errors.Join(printCalls(cmd.OutOrStdout(), waiting), failed.err())
+}
+
+func printCalls(out io.Writer, waiting []pendingSource) error {
+	enc := json.NewEncoder(out)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	return enc.Encode(waiting)
+}
+
+func readDelivery(in io.Reader) (connector.Delivery, error) {
+	var d connector.Delivery
+	b, err := io.ReadAll(in)
+	if err != nil {
+		return d, err
+	}
+	const shape = `{"results": [{"tool": ..., "arguments": {...}, "result": ...}], "state": ...}`
+	if err := json.Unmarshal(b, &d); err != nil {
+		return d, fmt.Errorf("the results on stdin must be JSON like %s: %w", shape, err)
+	}
+	if len(d.Results) == 0 {
+		return d, fmt.Errorf("no results on stdin; pipe JSON like %s", shape)
+	}
+	for i, r := range d.Results {
+		if r.Tool == "" || r.Result == nil {
+			return d, fmt.Errorf("result %d needs both \"tool\" and \"result\"", i+1)
+		}
+	}
+	return d, nil
 }

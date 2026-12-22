@@ -4,7 +4,6 @@ package connector
 
 import (
 	"encoding/json"
-	"fmt"
 	"maps"
 	"slices"
 )
@@ -21,6 +20,34 @@ type Request struct {
 	PullRecord json.RawMessage `json:"pull_record,omitempty"`
 	// Dir is where pull writes changed files, as UTF-8, relative to the source's root.
 	Dir string `json:"dir,omitempty"`
+	// Delivery is set when the agent made the calls an earlier pull answered with.
+	Delivery
+}
+
+// Call is one MCP tool call only the agent can make.
+type Call struct {
+	Tool      string          `json:"tool"`
+	Arguments json.RawMessage `json:"arguments"`
+}
+
+// Round is one round of calls for the agent. Nothing about it is stored.
+type Round struct {
+	Calls []Call `json:"calls,omitempty"`
+	// State is opaque to everyone but the connector. The agent hands it back with
+	// the results, so a later round can build on an earlier one.
+	State json.RawMessage `json:"state,omitempty"`
+}
+
+// Result is a call the agent made, with what the tool returned.
+type Result struct {
+	Call
+	Result json.RawMessage `json:"result"`
+}
+
+// Delivery is what the agent hands back for a Round.
+type Delivery struct {
+	Results []Result        `json:"results,omitempty"`
+	State   json.RawMessage `json:"state,omitempty"`
 }
 
 // Description answers describe.
@@ -30,14 +57,18 @@ type Description struct {
 	Summary    string `json:"summary"`
 }
 
-// Preview answers preview: exactly the files a pull would write, and the source's title.
+// Preview answers preview: exactly the files a pull would write, and the source's
+// title. A source only the agent can reach lists its first calls instead of files.
 type Preview struct {
 	Title string   `json:"title"`
 	Files []string `json:"files"`
+	Calls []Call   `json:"calls,omitempty"`
 }
 
-// Pull answers pull. Files are written into the request's Dir.
+// Pull answers pull. Files are written into the request's Dir. When it has calls,
+// the agent must make them first, and everything else in the answer is ignored.
 type Pull struct {
+	Round
 	// Complete means Dir holds the source's whole content, so anything else is gone upstream.
 	Complete bool `json:"complete"`
 	// Deleted lists files gone upstream, when not Complete.
@@ -55,13 +86,26 @@ type Connector interface {
 // builtins are the built-in connectors by source kind.
 var builtins = map[string]Connector{"git": Git{}}
 
-// SourceKinds lists the built-in source kinds.
-func SourceKinds() []string { return slices.Sorted(maps.Keys(builtins)) }
+// SourceKinds lists the built-in source kinds, then those of the candidates on
+// PATH. It runs none of them, so a candidate may still fail the handshake.
+func SourceKinds() []string {
+	kinds := slices.Sorted(maps.Keys(builtins))
+	for _, k := range candidates() {
+		if !slices.Contains(kinds, k) {
+			kinds = append(kinds, k)
+		}
+	}
+	return kinds
+}
 
-// Get returns the connector for a source kind.
+// Get returns the connector for a source kind: a built-in, or else the
+// executable on PATH named for it, once it passes the handshake.
 func Get(sourceKind string) (Connector, error) {
 	if c, ok := builtins[sourceKind]; ok {
 		return c, nil
 	}
-	return nil, fmt.Errorf("no connector for source kind %q", sourceKind)
+	return findExternal(sourceKind)
 }
+
+// BuiltIn reports whether a source kind is built in.
+func BuiltIn(sourceKind string) bool { return builtins[sourceKind] != nil }
