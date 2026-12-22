@@ -112,6 +112,7 @@ func (w *Wiki) rawDir(s *Source) (string, error) {
 // Pull runs the source's connector and applies what it returns: changed files
 // overwrite raw/<slug>/, files gone upstream are deleted, and the summary page
 // gets the new pull record and today's date. If the connector fails, nothing changes.
+// A source that needs an approval and has none fails with *UnapprovedError, unrun.
 // If it answers with calls for the agent, nothing changes and the error is a *NeedsAgentError.
 func (w *Wiki) Pull(s *Source, c connector.Connector, today time.Time) error {
 	return w.Deliver(s, c, connector.Delivery{}, today)
@@ -125,6 +126,11 @@ func (e *NeedsAgentError) Error() string { return "the source needs the agent" }
 // Pending asks the connector what calls a source needs from the agent, changing
 // nothing. It returns nil when a pull needs none.
 func (w *Wiki) Pending(s *Source, c connector.Connector) (*connector.Round, error) {
+	if ok, err := w.Approved(s); err != nil {
+		return nil, err
+	} else if !ok {
+		return nil, &UnapprovedError{s}
+	}
 	tmp, err := os.MkdirTemp("", "loremd-pull-")
 	if err != nil {
 		return nil, err
@@ -174,6 +180,11 @@ func ask(s *Source, c connector.Connector, d connector.Delivery, dir string) (co
 // Deliver is Pull with the results of the calls the agent made. The connector may
 // answer with another round of calls, which is a *NeedsAgentError again.
 func (w *Wiki) Deliver(s *Source, c connector.Connector, d connector.Delivery, today time.Time) error {
+	if ok, err := w.Approved(s); err != nil {
+		return err
+	} else if !ok {
+		return &UnapprovedError{s}
+	}
 	raw, err := w.rawDir(s)
 	if err != nil {
 		return err
@@ -192,7 +203,7 @@ func (w *Wiki) Deliver(s *Source, c connector.Connector, d connector.Delivery, t
 		return errors.Join(err, w.restore(raw))
 	}
 	s.Pulled, s.PullRecord = today.Format(dateFormat), string(res.PullRecord)
-	if err := setFrontmatter(s.Path, [][2]string{{"pulled", s.Pulled}, {"pull_record", s.PullRecord}}); err != nil {
+	if err := setFrontmatter(s.Path, []field{{"pulled", s.Pulled}, {"pull_record", s.PullRecord}}); err != nil {
 		return errors.Join(err, w.restore(raw))
 	}
 	return nil
@@ -303,9 +314,14 @@ func regularFiles(dir string) ([]string, error) {
 	return files, err
 }
 
+type field struct {
+	key string
+	val any
+}
+
 // setFrontmatter sets keys in a page's frontmatter, keeping every other key,
 // its order and style, and the body byte for byte.
-func setFrontmatter(path string, kv [][2]string) error {
+func setFrontmatter(path string, kv []field) error {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -324,11 +340,17 @@ func setFrontmatter(path string, kv [][2]string) error {
 	}
 	m := doc.Content[0]
 	for _, p := range kv {
-		val := &yaml.Node{Kind: yaml.ScalarNode, Value: p[1]}
-		if i := slices.IndexFunc(m.Content, func(n *yaml.Node) bool { return n.Value == p[0] }); i >= 0 && i%2 == 0 {
+		// A string stays a plain scalar so a date isn't quoted; other values encode by type.
+		val := &yaml.Node{Kind: yaml.ScalarNode}
+		if str, ok := p.val.(string); ok {
+			val.Value = str
+		} else if err := val.Encode(p.val); err != nil {
+			return err
+		}
+		if i := slices.IndexFunc(m.Content, func(n *yaml.Node) bool { return n.Value == p.key }); i >= 0 && i%2 == 0 {
 			m.Content[i+1] = val
 		} else {
-			m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: p[0]}, val)
+			m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: p.key}, val)
 		}
 	}
 	var out bytes.Buffer
@@ -399,6 +421,35 @@ func (w *Wiki) AddSource(name string, s *Source) error {
 		return err
 	}
 	return os.WriteFile(s.Path, []byte("---\n"+string(fm)+"---\n\n# "+name+"\n"), 0o644)
+}
+
+// Edit sets a source's interval and target, unless they're empty, and its
+// proposed mark, unless nil. Marking a proposed source shipped clears its ingest
+// state, so every file is pending again (architecture decision 10).
+func (s *Source) Edit(interval, target string, proposed *bool) error {
+	var kv []field
+	if interval != "" {
+		if _, err := ParseInterval(interval); err != nil {
+			return err
+		}
+		s.Interval = interval
+		kv = append(kv, field{"interval", interval})
+	}
+	if target != "" {
+		s.Target = target
+		// The record describes the old target, so a connector could take the new one for unchanged.
+		s.PullRecord = ""
+		kv = append(kv, field{"target", target}, field{"pull_record", ""})
+	}
+	if proposed != nil {
+		if s.Proposed && !*proposed {
+			s.Ingested = map[string]string{}
+			kv = append(kv, field{"ingested", s.Ingested})
+		}
+		s.Proposed = *proposed
+		kv = append(kv, field{"proposed", *proposed})
+	}
+	return setFrontmatter(s.Path, kv)
 }
 
 // RemoveSource deletes s's summary page and raw folder.

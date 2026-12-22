@@ -6,9 +6,13 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
+	"charm.land/huh/v2"
 	"github.com/linaking/loremd/internal/connector"
 	"github.com/linaking/loremd/internal/wiki"
 	"github.com/spf13/cobra"
@@ -92,6 +96,17 @@ func addCmd() *cobra.Command {
 			src := &wiki.Source{SourceKind: sourceKind, Target: target, Interval: interval, Proposed: proposed}
 			if err := w.AddSource(name, src); err != nil {
 				return err
+			}
+			approved, err := approve(out, w, src, c)
+			if err != nil {
+				return errors.Join(err, w.RemoveSource(src))
+			}
+			if !approved {
+				if _, _, err := w.Commit("add", name, src); err != nil {
+					return err
+				}
+				fmt.Fprintf(out, "Added %s without pulling it: %s\n", name, unapprovedHint)
+				return nil
 			}
 			err = w.Pull(src, c, time.Now())
 			var needs *wiki.NeedsAgentError
@@ -177,6 +192,40 @@ func sourceName(w *wiki.Wiki, title string) (string, error) {
 	return "", fmt.Errorf("no free name for the summary page (tried %q and %q); pass --name", title, suggestion)
 }
 
+const unapprovedHint = "not approved on this machine. A person can approve it by running `loremd pull <source>` in a terminal."
+
+// approve reports whether s may run on this machine, asking the person at the
+// terminal if nobody has approved its exact target yet. Without a terminal the
+// answer is no, and no flag changes that: the agent can pass any flag (ADR 0008).
+func approve(out io.Writer, w *wiki.Wiki, s *wiki.Source, c connector.Connector) (bool, error) {
+	ok, err := w.Approved(s)
+	if ok || err != nil || !interactive() {
+		return ok, err
+	}
+	a, ok := c.(connector.Approvable)
+	if !ok {
+		return false, fmt.Errorf("a %s source can't be approved", s.SourceKind)
+	}
+	text, err := a.ApprovalText(s.Target)
+	if err != nil {
+		return false, err
+	}
+	fmt.Fprintf(out, "\n%s is a %s source:\n\n  %s\n\n", visible(s.Name), s.SourceKind, visible(text))
+	if ok, err := askConfirm("Run this on this machine?"); err != nil || !ok {
+		return false, err
+	}
+	return true, w.Approve(s, time.Now())
+}
+
+// visible quotes a string holding anything that doesn't print, such as an escape
+// sequence, so a pushed target can't hide part of itself from the person approving it.
+func visible(s string) string {
+	if strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) || !utf8.ValidString(s) {
+		return strconv.Quote(s)
+	}
+	return s
+}
+
 func pullCmd() *cobra.Command {
 	var force, pending, deliver bool
 	cmd := &cobra.Command{
@@ -225,14 +274,40 @@ prints another round of calls in the same form as --pending.`,
 				return err
 			}
 			out := cmd.OutOrStdout()
-			var pulled []string
+			var pulled, unapproved []string
 			var pulledSrcs []*wiki.Source
 			var waiting []pendingSource
+			if len(due) == 0 && len(failed) == 0 {
+				fmt.Fprintln(out, "Nothing is due.")
+				return nil
+			}
+			// Ask for every approval before pulling anything, so quitting at a
+			// prompt leaves no pulled source uncommitted.
+			ready := map[*wiki.Source]connector.Connector{}
 			for _, s := range due {
 				c, err := connector.Get(s.SourceKind)
-				if err == nil {
-					err = w.Deliver(s, c, delivery, now)
+				if err != nil {
+					failed.add(cmd, s, err)
+					continue
 				}
+				ok, err := approve(out, w, s, c)
+				switch {
+				case errors.Is(err, huh.ErrUserAborted):
+					return err
+				case err != nil:
+					failed.add(cmd, s, err)
+				case ok:
+					ready[s] = c
+				default:
+					unapproved = append(unapproved, s.Name)
+				}
+			}
+			for _, s := range due {
+				c, ok := ready[s]
+				if !ok {
+					continue
+				}
+				err := w.Deliver(s, c, delivery, now)
 				var needs *wiki.NeedsAgentError
 				if errors.As(err, &needs) {
 					waiting = append(waiting, pendingSource{s.Name, needs.Round})
@@ -245,9 +320,8 @@ prints another round of calls in the same form as --pending.`,
 				pulled = append(pulled, s.Name)
 				pulledSrcs = append(pulledSrcs, s)
 			}
-			if len(due) == 0 && len(failed) == 0 {
-				fmt.Fprintln(out, "Nothing is due.")
-				return nil
+			if len(unapproved) > 0 {
+				fmt.Fprintf(cmd.ErrOrStderr(), "Skipped %s: %s\n", strings.Join(unapproved, ", "), unapprovedHint)
 			}
 			if len(pulled) > 0 {
 				_, committed, err := w.Commit("pull", strings.Join(pulled, ", "), pulledSrcs...)
@@ -307,11 +381,11 @@ func sourcesToPull(cmd *cobra.Command, w *wiki.Wiki, args []string, now time.Tim
 		return nil, err
 	}
 	if len(args) == 1 {
-		i := slices.IndexFunc(srcs, func(s *wiki.Source) bool { return strings.EqualFold(s.Name, args[0]) })
-		if i < 0 {
-			return nil, fmt.Errorf("no source named %q", args[0])
+		s, err := findSource(srcs, args[0])
+		if err != nil {
+			return nil, err
 		}
-		srcs = srcs[i : i+1]
+		srcs = []*wiki.Source{s}
 	}
 	var due []*wiki.Source
 	for _, s := range srcs {
@@ -385,4 +459,13 @@ func readDelivery(in io.Reader) (connector.Delivery, error) {
 		}
 	}
 	return d, nil
+}
+
+// findSource finds a source by name, ignoring case.
+func findSource(srcs []*wiki.Source, name string) (*wiki.Source, error) {
+	i := slices.IndexFunc(srcs, func(s *wiki.Source) bool { return strings.EqualFold(s.Name, name) })
+	if i < 0 {
+		return nil, fmt.Errorf("no source named %q", name)
+	}
+	return srcs[i], nil
 }

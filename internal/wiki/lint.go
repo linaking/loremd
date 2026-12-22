@@ -308,3 +308,46 @@ func (w *Wiki) Lint() ([]Problem, error) {
 	})
 	return problems, nil
 }
+
+// LinksTo finds where other pages link to the page named name, ignoring case:
+// wikilinks in the body, footnotes included, and parent fields.
+func (w *Wiki) LinksTo(name string) ([]Problem, error) {
+	pages, err := w.pages()
+	if err != nil {
+		return nil, err
+	}
+	var found []Problem
+	for _, pg := range pages {
+		if strings.EqualFold(pg.Name, name) {
+			continue
+		}
+		rel, err := filepath.Rel(w.Root, pg.path)
+		if err != nil {
+			return nil, err
+		}
+		lines, bodyStart, err := readBody(pg.path)
+		if err != nil {
+			return nil, err
+		}
+		at := func(line int) {
+			found = append(found, Problem{filepath.ToSlash(rel), line, fmt.Sprintf("links to [[%s]]", name)})
+		}
+		if s, ok := pg.Parent.(string); ok {
+			if m := parentRE.FindStringSubmatch(strings.TrimSpace(s)); m != nil && strings.EqualFold(linkTarget(m[1]), name) {
+				at(1 + slices.IndexFunc(lines[:bodyStart], func(l string) bool { return strings.HasPrefix(l, "parent:") }))
+			}
+		}
+		for _, l := range parse(lines, bodyStart).links {
+			if strings.EqualFold(l.target, name) {
+				at(l.line)
+			}
+		}
+	}
+	slices.SortFunc(found, func(a, b Problem) int {
+		if c := strings.Compare(a.Path, b.Path); c != 0 {
+			return c
+		}
+		return a.Line - b.Line
+	})
+	return found, nil
+}

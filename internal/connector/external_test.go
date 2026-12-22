@@ -97,7 +97,7 @@ func TestSourceKindsListsCandidatesOnce(t *testing.T) {
 	if err := os.Chmod(script(t, "plain", ""), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := SourceKinds(); !slices.Equal(got, []string{"git", "zeta"}) {
+	if got := SourceKinds(); !slices.Equal(got, []string{"git", "command", "file", "zeta"}) {
 		t.Errorf("got %v", got)
 	}
 }

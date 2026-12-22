@@ -323,3 +323,37 @@ func TestExampleConnector(t *testing.T) {
 		t.Errorf("want the connector's own error, got %v:\n%s", err, out)
 	}
 }
+
+// The agent can run --pending and --deliver freely, so neither may be a way
+// around a person's approval (ADR 0008).
+func TestAgentLoopNeverRunsAnUnapprovedSource(t *testing.T) {
+	env(t)
+	dir := newWiki(t, "w")
+	marker := filepath.Join(t.TempDir(), "ran")
+	mustRun(t, "add", "command", "touch "+marker, "--wiki", dir, "--once", "--yes", "--name", "Cmd")
+	mustRun(t, "pull", "--pending", "Cmd", "--wiki", dir)
+	out, err := runIn(t, `{"results":[{"tool":"t","result":1}]}`, "pull", "--deliver", "Cmd", "--wiki", dir)
+	if err != nil || !strings.Contains(out, "Skipped Cmd") {
+		t.Errorf("got %v:\n%s", err, out)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("an unapproved command ran")
+	}
+}
+
+func TestEditedTargetGetsNoOldPullRecord(t *testing.T) {
+	env(t)
+	dir := newWiki(t, "w")
+	// Answers "unchanged" to any record, as a connector may.
+	shConnector(t, "versioned", `case "$req" in
+*'"message":"preview"'*) echo '{"title":"V","files":["a.md"]}';;
+*'"pull_record":'*) echo '{"pull_record":{"v":1}}';;
+*) printf %s "$req" | sed 's/.*"target":"\([^"]*\)".*/\1/' >"$dir/a.md"; echo '{"complete":true,"pull_record":{"v":1}}';;
+esac`)
+	mustRun(t, "add", "versioned", "one", "--wiki", dir, "--once", "--yes")
+	mustRun(t, "sources", "edit", "V", "--target", "two", "--wiki", dir)
+	mustRun(t, "pull", "V", "--wiki", dir)
+	if got := read(t, filepath.Join(dir, "raw", "v", "a.md")); strings.TrimSpace(got) != "two" {
+		t.Errorf("still has the old target's content: %q", got)
+	}
+}

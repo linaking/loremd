@@ -29,8 +29,9 @@ loremd runs the executable once per message, with one JSON request on stdin, and
 {"pull_record": {"etag": "\"2\""}, "deleted": ["old.md"]}
 ```
 
-- `pull_record` is yours: any JSON. loremd stores it and hands it back without reading it. It's absent on the first pull.
+- `pull_record` is yours: any JSON. loremd stores it and hands it back without reading it.
 - `deleted` lists files gone upstream.
+- With no `pull_record` (the first pull, or after the target was edited), write everything and answer `"complete": true`.
 - If you can't tell what changed, write everything and answer `"complete": true`. loremd deletes whatever you didn't write, and unchanged files make no diff.
 - When nothing changed, write nothing and return the same `pull_record`.
 
