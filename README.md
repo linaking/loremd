@@ -14,7 +14,7 @@ loremd keeps a wiki of your domain that the LLM writes and keeps current, with t
 - **Staying current is cheap.** One command pulls whatever changed. Content that hasn't changed is skipped and costs nothing.
 - **It's just markdown in git.** It reads well in Obsidian, works in any editor, and outlives the tool.
 
-> **Status:** loremd is being designed and built. There's nothing to install yet. This README describes what it's for and how it will work.
+> **Status:** v1, for Linux and macOS. [Get started](docs/getting-started.md): install loremd, start a wiki, and ask it a question.
 
 ## Built on Karpathy's LLM Wiki
 
