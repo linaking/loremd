@@ -20,14 +20,25 @@ import (
 
 func addCmd() *cobra.Command {
 	var name, every string
-	var once, proposed, yes, force bool
+	var once, proposed, yes, force, print bool
 	cmd := &cobra.Command{
 		Use:   "add [source-kind] [target]",
 		Short: "Preview a source, confirm, write its summary page and pull it",
 		Args:  cobra.MaximumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
+			if print && len(args) > 0 {
+				return errors.New("--print only prints the instructions for adding a source; pass it alone, or drop it to add this source")
+			}
 			w, err := resolve(cmd)
 			if err != nil {
+				return err
+			}
+			if print {
+				doc, err := addSourceDocument(w)
+				if err != nil {
+					return err
+				}
+				_, err = io.WriteString(cmd.OutOrStdout(), doc)
 				return err
 			}
 			sourceKind, err := arg(args, 0, "the source kind", func() (string, error) { return askSelect("Source kind", connector.SourceKinds()) })
@@ -130,7 +141,27 @@ func addCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&proposed, "proposed", false, "the source describes a proposed change, not what exists")
 	cmd.Flags().BoolVar(&yes, "yes", false, "add without asking to confirm the preview")
 	cmd.Flags().BoolVar(&force, "force", false, "remove another holder's lock first, printing whose it was")
+	cmd.Flags().BoolVar(&print, "print", false, "print the instructions for an agent adding a source, and add nothing")
 	return cmd
+}
+
+// addSourceDocument is the document that tells an agent how to add a source, with
+// the source kinds this machine can use as its input.
+func addSourceDocument(w *wiki.Wiki) (string, error) {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Source kinds\n\nThe wiki is at %s\n\nEach source kind this machine can use, and what its target is:\n\n", visible(w.Root))
+	for _, kind := range connector.SourceKinds() {
+		c, err := connector.Get(kind)
+		if err != nil {
+			continue // loremd connectors says why
+		}
+		d, err := c.Describe()
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "- %s: %s\n", visible(kind), visible(d.Summary))
+	}
+	return agentDocument(w, b.String(), addSourceDoc)
 }
 
 // intervalFlag reads --every or --once, asking at a terminal when neither is given.

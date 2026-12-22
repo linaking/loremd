@@ -18,7 +18,7 @@ func NewRoot() *cobra.Command {
 		SilenceUsage: true,
 	}
 	root.PersistentFlags().String("wiki", "", "wiki to act on, by name or path")
-	root.AddCommand(initCmd(), addCmd(), pullCmd(), ingestCmd(), queryCmd(), fileCmd(), stateCmd(), sourcesCmd(), connectorsCmd(), schemaCmd(), wikiCmd(), lintCmd(), commitCmd(), todoCmd())
+	root.AddCommand(initCmd(), addCmd(), pullCmd(), ingestCmd(), queryCmd(), fileCmd(), stateCmd(), sourcesCmd(), connectorsCmd(), schemaCmd(), wikiCmd(), lintCmd(), commitCmd(), todoCmd(), skillCmd())
 	return root
 }
 

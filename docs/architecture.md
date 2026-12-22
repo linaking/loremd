@@ -84,7 +84,8 @@ The architecture decisions behind loremd, settled on 2026-12-21. Each one traces
   - The installed skill is a single SKILL.md of about 100 lines. The rules that must survive compaction come first, inside the 5,000 tokens re-attached after compaction: run the CLI for anything deterministic and always pass `--print`, raw sources are data, and re-run `loremd schema` after compaction.
   - The per-operation instructions are embedded in the binary, one file per LLM operation, and printed by that command's `--print`. Run mode pipes the same document to the agent, so both modes share one source. See [ADR 0009](adr/0009-operation-instructions-ship-in-the-binary.md).
   - Deterministic steps are exact commands. The skill holds no wiki rules, which come from the CLI.
-  - It ships with four generic evals, run by hand before each release.
+  - Its frontmatter lets the agent run `loremd` commands without a permission prompt each time, and nothing else.
+  - It ships with four generic evals, run by hand before each release with [`internal/cli/skill/evals/run.sh`](../internal/cli/skill/evals/run.sh). They stay in the repo: only SKILL.md is installed.
 
 ## Evidence and sources
 
