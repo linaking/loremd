@@ -1,0 +1,29 @@
+# Instructions: query
+
+Answer the question above from the wiki's pages. Your final message is the answer: print only the answer, with no preamble, no title and no closing remarks. Change nothing in the wiki.
+
+## Steps
+
+1. Read the wiki's `index.md` and pick the pages that could hold the answer. Search the pages too: a description doesn't list everything a page says.
+2. Read those pages. Follow their wikilinks and citations as far as the question needs.
+3. Write the answer from what the pages say, never from what you know otherwise.
+
+## The answer
+
+- Write it the way a page is written, so it can be filed as one. Every paragraph, list item and table row that makes a claim ends with a footnote, defined at the end of the answer.
+- A footnote cites what the page itself cites for that claim. Copy its definition: `[^1]: [[RFC 12]], raw/rfc-12/rfc-12.md:90`, or `[^2]: Stated by Ada Lovelace <ada@example.com>, 2026-12-18`. Keep a qualifier such as `(uncertain)`. A footnote never cites a page that isn't a summary page.
+- After the claims, list every page the answer came from under a `## Pages` heading, one bare wikilink per item: `- [[Ledger]]`.
+- Put a claim that cites a proposed source in a `## Proposed` section, and never word it as if it exists.
+- When pages disagree, give both sides with their citations. Never blend them.
+
+## When the wiki can't answer
+
+- If the pages don't answer the question, say so: start with "The wiki doesn't answer this." Say what is missing, and don't guess. Leave out the wikilinks, the footnotes and `## Pages`.
+- If they answer only part of it, answer that part and give each part of the question left open as a todo: `- [ ] The wiki doesn't say how refunds settle`. Don't list gaps the question didn't ask about.
+
+## Filing the answer
+
+Only when the user asks for it after reading the answer:
+
+1. Write the answer as a new page, with a `description` and a `parent` in its frontmatter. Names are unique across the wiki, ignoring case.
+2. Run `loremd commit --wiki {{wiki}}`. If it reports problems, fix them and run it again.

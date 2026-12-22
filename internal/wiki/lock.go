@@ -20,7 +20,7 @@ type Lock struct {
 	Holder    string    `toml:"holder"`
 	Operation string    `toml:"operation"`
 	Since     time.Time `toml:"since"`
-	// Batch is what an open ingest session covers. Only a print-mode session has one.
+	// Batch is what an open ingest session covers. Only an ingest session has one.
 	Batch []Batch `toml:"batch,omitempty"`
 }
 
@@ -103,7 +103,7 @@ func (w *Wiki) OpenSession(batch []Batch) error {
 	return os.Rename(tmp, w.lockPath())
 }
 
-// Session is the open print-mode session, or nil if there is none.
+// Session is the open ingest session, or nil if there is none.
 func (w *Wiki) Session() *Lock {
 	if l := w.readLock(); len(l.Batch) > 0 {
 		return l

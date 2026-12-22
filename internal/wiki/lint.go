@@ -269,10 +269,10 @@ func (w *Wiki) Lint() ([]Problem, error) {
 		for id, d := range doc.defs {
 			if m := sourceCiteRE.FindStringSubmatch(d.text); m != nil {
 				target := find(linkTarget(m[1]))
-				if target != nil && target.PageKind != summaryPageKind {
+				if target != nil && target.PageKind != SummaryPageKind {
 					report(d.line, "footnote [^%s] cites [[%s]], which isn't a summary page", id, linkTarget(m[1]))
 				}
-				if target != nil && target.PageKind == summaryPageKind {
+				if target != nil && target.PageKind == SummaryPageKind {
 					cites[id] = target
 					if m[2] != "" {
 						line, err := strconv.Atoi(m[3])
@@ -314,7 +314,7 @@ func (w *Wiki) Lint() ([]Problem, error) {
 	}
 
 	for _, pg := range pages {
-		if pg.PageKind != summaryPageKind && !linked[strings.ToLower(pg.Name)] {
+		if pg.PageKind != SummaryPageKind && !linked[strings.ToLower(pg.Name)] {
 			rel, _ := filepath.Rel(w.Root, pg.path)
 			problems = append(problems, Problem{filepath.ToSlash(rel), 1, fmt.Sprintf("orphan page: no other page links to [[%s]] and it has no parent", pg.Name)})
 		}

@@ -51,6 +51,20 @@ func (w *Wiki) Commit(op, title string, pulled ...*Source) ([]Change, bool, erro
 	return changes, true, nil
 }
 
+// Snapshot is the last commit and the uncommitted changes, for telling whether an
+// agent did anything. A further edit to a file that was already untracked doesn't show.
+func (w *Wiki) Snapshot() (head, changes string, err error) {
+	if head, err = w.git("rev-parse", "HEAD"); err != nil {
+		return "", "", err
+	}
+	status, err := w.git("status", "--porcelain=v1", "-z", "--untracked-files=all")
+	if err != nil {
+		return "", "", err
+	}
+	diff, err := w.git("diff", "HEAD")
+	return head, status + diff, err
+}
+
 // stagePulled stages a source's summary page and raw folder whatever the ignore
 // rules say: a .gitignore pulled from upstream applies inside the raw folder.
 func (w *Wiki) stagePulled(s *Source) error {

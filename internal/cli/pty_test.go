@@ -124,3 +124,29 @@ func TestTodoPickerMarksDone(t *testing.T) {
 		t.Errorf("todo after the picker:\n%s", out)
 	}
 }
+
+// TestQueryOffersToFile answers yes, then no, to filing at a terminal.
+func TestQueryOffersToFile(t *testing.T) {
+	env(t)
+	dir := ledgerWiki(t)
+	useAgent(t, "cat <<'EOF'\n"+ledgerAnswer+"\nEOF")
+
+	screen, answer, wait := startCLI(t, "query", "How often?", "--wiki", dir)
+	answer("File this answer", "y")
+	answer("Page name", "\r")
+	wait()
+	if i, j := strings.Index(screen(), "They post daily"), strings.Index(screen(), "File this answer"); i < 0 || i > j {
+		t.Errorf("the answer isn't shown before the question:\n%q", screen())
+	}
+	if !strings.Contains(read(t, filepath.Join(dir, "synthesis", "How often.md")), "They post daily") {
+		t.Error("not filed")
+	}
+	before := commitCount(t, dir)
+
+	screen, answer, wait = startCLI(t, "query", "How often now?", "--wiki", dir)
+	answer("File this answer", "n")
+	wait()
+	if commitCount(t, dir) != before || !strings.Contains(screen(), "loremd file ") {
+		t.Errorf("No filed it, or doesn't say how to file it later:\n%q", screen())
+	}
+}
