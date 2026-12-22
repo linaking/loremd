@@ -23,6 +23,27 @@ func lock(cmd *cobra.Command, w *wiki.Wiki, op string, force bool) error {
 	return w.Lock(op)
 }
 
+// commitLocked lints the whole wiki and, if it passes, commits once with op
+// and title. The caller holds the lock. A failed lint leaves edits in place.
+func commitLocked(cmd *cobra.Command, w *wiki.Wiki, op, title string) error {
+	if err := lintWiki(cmd.OutOrStdout(), w); err != nil {
+		return fmt.Errorf("%w; nothing committed, edits left in place", err)
+	}
+	changes, committed, err := w.Commit(op, title)
+	if err != nil {
+		return err
+	}
+	if !committed {
+		fmt.Fprintln(cmd.OutOrStdout(), "Nothing to commit.")
+		return nil
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "Committed %d page change(s) to %s\n", len(changes), w.Root)
+	for _, c := range changes {
+		fmt.Fprintf(cmd.OutOrStdout(), "  %s %s\n", c.Action, c.Name)
+	}
+	return nil
+}
+
 func commitCmd() *cobra.Command {
 	var force bool
 	cmd := &cobra.Command{
@@ -39,22 +60,7 @@ func commitCmd() *cobra.Command {
 			}
 			defer func() { err = errors.Join(err, w.Unlock()) }()
 
-			if err := lintWiki(cmd.OutOrStdout(), w); err != nil {
-				return fmt.Errorf("%w; nothing committed, edits left in place", err)
-			}
-			changes, committed, err := w.Commit("edit", "hand edits")
-			if err != nil {
-				return err
-			}
-			if !committed {
-				fmt.Fprintln(cmd.OutOrStdout(), "Nothing to commit.")
-				return nil
-			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Committed %d page change(s) to %s\n", len(changes), w.Root)
-			for _, c := range changes {
-				fmt.Fprintf(cmd.OutOrStdout(), "  %s %s\n", c.Action, c.Name)
-			}
-			return nil
+			return commitLocked(cmd, w, "edit", "hand edits")
 		},
 	}
 	cmd.Flags().BoolVar(&force, "force", false, "remove another holder's lock first, printing whose it was")
