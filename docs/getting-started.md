@@ -27,7 +27,14 @@ go install github.com/linaking/loremd@latest
 
 Check that `loremd --help` works. If the command isn't found, add `~/.local/bin` to your PATH (or `$(go env GOPATH)/bin`, after `go install`).
 
-Then teach Claude Code to use it:
+Then teach Claude Code to use it. Install the plugin from inside Claude Code:
+
+```
+/plugin marketplace add linaking/loremd
+/plugin install loremd@loremd
+```
+
+The plugin follows the `main` branch, so its skill can be newer than your binary until the next release. If you don't use plugins, install the skill that ships in your binary instead. It goes in `~/.claude/skills`, and running the command again after an upgrade replaces it:
 
 ```sh
 loremd skill install

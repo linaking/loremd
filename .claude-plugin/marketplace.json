@@ -1,0 +1,17 @@
+{
+  "name": "loremd",
+  "owner": {
+    "name": "Lina King"
+  },
+  "description": "The loremd agent skill for Claude Code.",
+  "plugins": [
+    {
+      "name": "loremd",
+      "source": ".",
+      "description": "The agent skill for loremd, the command-line tool for wikis written by an LLM where every claim cites its source.",
+      "skills": [
+        "./internal/cli/skill"
+      ]
+    }
+  ]
+}

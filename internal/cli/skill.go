@@ -25,7 +25,7 @@ func skillCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			// The only place specific to Claude Code (architecture decision 25).
+			// One of the two places specific to Claude Code, with the plugin marketplace (architecture decision 25).
 			path := filepath.Join(home, ".claude", "skills", "loremd", "SKILL.md")
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 				return err
