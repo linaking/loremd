@@ -26,9 +26,32 @@ func (w *Wiki) answersDir() string { return filepath.Join(w.Root, ".loremd", "an
 
 // KeepAnswer saves an answer and deletes all but the last 20.
 func (w *Wiki) KeepAnswer(question, text string, now time.Time) (*Answer, error) {
-	a := &Answer{ID: now.UTC().Format("20060102-150405.000"), Question: question, Text: text}
-	if err := writePage(filepath.Join(w.answersDir(), a.ID+".md"), a, text); err != nil {
+	a := &Answer{Question: question, Text: text}
+	content, err := pageContent(a, text)
+	if err != nil {
 		return nil, err
+	}
+	if err := os.MkdirAll(w.answersDir(), 0o755); err != nil {
+		return nil, err
+	}
+	// An ID already taken moves on by a millisecond, so IDs stay unique and still sort by time.
+	for ; ; now = now.Add(time.Millisecond) {
+		a.ID = now.UTC().Format("20060102-150405.000")
+		f, err := os.OpenFile(filepath.Join(w.answersDir(), a.ID+".md"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		_, err = f.Write(content)
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			return nil, err
+		}
+		break
 	}
 	ids, err := w.answerIDs()
 	if err != nil {
@@ -130,12 +153,20 @@ func (w *Wiki) FileAnswer(a *Answer, name, kind, description string) error {
 }
 
 func writePage(path string, frontmatter any, body string) error {
-	fm, err := yaml.Marshal(frontmatter)
+	content, err := pageContent(frontmatter, body)
 	if err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(path, []byte("---\n"+string(fm)+"---\n\n"+body+"\n"), 0o644)
+	return os.WriteFile(path, content, 0o644)
+}
+
+func pageContent(frontmatter any, body string) ([]byte, error) {
+	fm, err := yaml.Marshal(frontmatter)
+	if err != nil {
+		return nil, err
+	}
+	return []byte("---\n" + string(fm) + "---\n\n" + body + "\n"), nil
 }
