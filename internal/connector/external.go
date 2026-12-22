@@ -32,24 +32,42 @@ type external struct {
 	desc Description
 }
 
-// candidates lists the source kinds of the executables on PATH named like
-// connectors, sorted, without running any.
-func candidates() []string {
-	var kinds []string
+// candidate is an executable on PATH named like a connector.
+type candidate struct {
+	kind, path string
+	// winner is what the source kind resolves to: path itself, unless it's shadowed.
+	winner string
+}
+
+// candidates lists the executables on PATH named like connectors, without running
+// any: sorted by source kind, then in PATH order.
+func candidates() []candidate {
+	var found []candidate
+	seen := map[string]bool{} // PATH can name a directory twice
 	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if dir == "" {
+			dir = "." // as exec.LookPath reads it
+		}
 		entries, _ := os.ReadDir(dir) // a PATH entry that can't be read holds no connectors
 		for _, e := range entries {
 			kind, ok := strings.CutPrefix(e.Name(), prefix)
-			if !ok || !kindRE.MatchString(kind) {
+			path := filepath.Join(dir, e.Name())
+			if !ok || !kindRE.MatchString(kind) || seen[path] {
 				continue
 			}
-			if _, err := exec.LookPath(prefix + kind); err == nil {
-				kinds = append(kinds, kind)
+			seen[path] = true
+			if _, err := exec.LookPath(dir + string(filepath.Separator) + e.Name()); err != nil {
+				continue // not executable
 			}
+			winner := builtInOrigin
+			if !BuiltIn(kind) {
+				winner, _ = exec.LookPath(e.Name()) // still names the path on exec.ErrDot
+			}
+			found = append(found, candidate{kind, path, winner})
 		}
 	}
-	slices.Sort(kinds)
-	return slices.Compact(kinds)
+	slices.SortStableFunc(found, func(a, b candidate) int { return strings.Compare(a.kind, b.kind) })
+	return found
 }
 
 // findExternal finds a source kind's executable on PATH and does the handshake:
@@ -59,6 +77,9 @@ func findExternal(sourceKind string) (Connector, error) {
 		return nil, fmt.Errorf("%q isn't a source kind", sourceKind)
 	}
 	path, err := exec.LookPath(prefix + sourceKind)
+	if errors.Is(err, exec.ErrDot) {
+		return nil, unusable(path, failure{reasonCantRun, errors.New("it can't be run: its directory on PATH is relative")})
+	}
 	if err != nil {
 		return nil, fmt.Errorf("no connector for source kind %q: it isn't built in, and there's no %s on PATH", sourceKind, prefix+sourceKind)
 	}
@@ -68,19 +89,43 @@ func findExternal(sourceKind string) (Connector, error) {
 	err = e.call(ctx, Request{Protocol: Protocol, Message: "describe"}, &e.desc)
 	switch {
 	case ctx.Err() != nil:
-		err = fmt.Errorf("it didn't answer within %s", describeTimeout)
+		err = failure{fmt.Sprintf("no answer within %s", describeTimeout), fmt.Errorf("it didn't answer within %s", describeTimeout)}
 	case err == nil && e.desc.Protocol == 0:
 		err = errInvalid
 	case err == nil && e.desc.Protocol != Protocol:
-		err = fmt.Errorf("it speaks protocol version %d, and this loremd supports %d", e.desc.Protocol, Protocol)
+		err = versionError(e.desc.Protocol)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%s can't be used as a connector: %w", path, err)
+		return nil, unusable(path, err)
 	}
 	return e, nil
 }
 
-var errInvalid = errors.New("its answer isn't valid")
+func unusable(path string, err error) error {
+	return fmt.Errorf("%s can't be used as a connector: %w", path, err)
+}
+
+// failure is why a call failed. Its text can quote the "error" a connector answers
+// with; reason never holds anything the connector printed.
+type failure struct {
+	reason string
+	error
+}
+
+const (
+	reasonCantRun = "can't be run"
+	reasonExit    = "exited with an error"
+	reasonInvalid = "invalid answer"
+)
+
+var errInvalid = failure{reasonInvalid, errors.New("its answer isn't valid")}
+
+// versionError is the protocol version a candidate speaks, when it isn't Protocol.
+type versionError int
+
+func (v versionError) Error() string {
+	return fmt.Sprintf("it speaks protocol version %d, and this loremd supports %d", int(v), Protocol)
+}
 
 // call runs the executable once with req on stdin and reads its answer from stdout.
 //
@@ -98,20 +143,25 @@ func (e external) call(ctx context.Context, req Request, answer any) error {
 	cmd.WaitDelay = time.Second
 	runErr := cmd.Run()
 
-	var failure struct {
+	var said struct {
 		Error string `json:"error"`
 	}
-	parseErr := json.Unmarshal(out.Bytes(), &failure)
+	parseErr := json.Unmarshal(out.Bytes(), &said)
 	var exit *exec.ExitError
+	exited := errors.As(runErr, &exit)
 	switch {
-	case parseErr == nil && failure.Error != "":
-		return errors.New(failure.Error)
-	case errors.As(runErr, &exit):
-		return fmt.Errorf("it failed (%s) without saying why in its answer; its other output isn't shown, since it could hold credentials", exit)
+	case parseErr == nil && said.Error != "":
+		reason := reasonInvalid
+		if exited {
+			reason = reasonExit
+		}
+		return failure{reason, errors.New(said.Error)}
+	case exited:
+		return failure{reasonExit, fmt.Errorf("it failed (%s) without saying why in its answer; its other output isn't shown, since it could hold credentials", exit)}
 	case errors.Is(runErr, exec.ErrWaitDelay):
-		return errors.New("it exited but left a process holding its output open")
+		return failure{reasonInvalid, errors.New("it exited but left a process holding its output open")}
 	case runErr != nil:
-		return fmt.Errorf("it can't be run: %w", runErr)
+		return failure{reasonCantRun, fmt.Errorf("it can't be run: %w", runErr)}
 	case parseErr != nil || json.Unmarshal(out.Bytes(), answer) != nil:
 		return errInvalid
 	}

@@ -150,3 +150,45 @@ func TestQueryOffersToFile(t *testing.T) {
 		t.Errorf("No filed it, or doesn't say how to file it later:\n%q", screen())
 	}
 }
+
+// TestConnectorsSameAtTerminal lists connectors with no wiki, piped and at a terminal.
+func TestConnectorsSameAtTerminal(t *testing.T) {
+	env(t)
+	shConnector(t, "good", "")
+	shConnector(t, "git", "")
+	dir := t.TempDir()
+	bad := filepath.Join(dir, "loremd-connector-bad")
+	write(t, bad, "#!/bin/sh\necho s3cret\necho s3cret >&2\nexit 1\n")
+	if err := os.Chmod(bad, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	onPath(t, dir)
+
+	cmd := exec.Command(os.Args[0], "connectors")
+	cmd.Env = append(os.Environ(), "LOREMD_TEST_AS_CLI=1")
+	b, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, b)
+	}
+	piped := string(b)
+	for _, want := range []string{"rejected: exited with an error", "shadowed by built-in", bad} {
+		if !strings.Contains(piped, want) {
+			t.Errorf("no %q in:\n%s", want, piped)
+		}
+	}
+	if strings.Contains(piped, "s3cret") {
+		t.Errorf("a candidate's output leaked:\n%s", piped)
+	}
+
+	screen, _, wait := startCLI(t, "connectors")
+	wait()
+	// The reader may still be draining the terminal after loremd exits.
+	var got string
+	for range 100 {
+		if got = strings.ReplaceAll(screen(), "\r\n", "\n"); got == piped {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Errorf("at a terminal:\n%q\npiped:\n%q", got, piped)
+}
