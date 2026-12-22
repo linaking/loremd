@@ -1,0 +1,51 @@
+# Instructions: ingest
+
+Turn the batch above into pages of the wiki. Cover every file in the batch: `loremd commit` records all of them as ingested, so anything you skip is lost until the source changes.
+
+## Steps
+
+1. Read the wiki's `index.md`, the summary page of each source in the batch, and the pages the batch affects.
+2. Update each source's summary page.
+3. Update the pages the batch's claims belong on, and create the pages that are missing.
+4. Run `loremd commit --wiki {{wiki}}`. If it reports problems, fix them and run it again.
+5. Tell the user what changed, and list every unresolved conflict.
+
+If you can't finish, run `loremd commit --abort --wiki {{wiki}}`. It leaves your edits in place and the batch pending.
+
+## What each status means
+
+- **new:** never ingested, or its source was just marked shipped. In that case the source's claims are already in `## Proposed` sections: move them into the page body.
+- **changed:** the content differs from what was last ingested. Find the pages that cite the file by searching for its path, then correct their claims and their line numbers.
+- **deleted:** the file is gone upstream. Find the claims that cite it. Cite another source that supports them, or remove them.
+
+## Summary pages
+
+- Each source has exactly one summary page, which already exists. In its frontmatter, set only `description`, one line. The CLI owns every other field.
+- The body summarizes the source, then lists the pages that received its claims as wikilinks under `## Pages`.
+- When a file comes in parts, add what each part says as you go. Finish the summary with the last part.
+
+## Citations
+
+- Every paragraph, list item and table row that makes a claim ends with a footnote. This includes claims on a summary page, which cites itself.
+- Define the footnote on the same page. Name the summary page and, where you can, the raw file and line: `[^1]: [[RFC 12]], raw/rfc-12/rfc-12.md:90`. The line is the number in front of `| ` in the batch.
+- Add `(inferred)` when the source implies the claim without stating it, and `(ambiguous)` when it can be read more than one way: `[^2]: [[RFC 12]] (inferred)`.
+- Never write a claim that no source supports.
+
+## Proposed sources
+
+Claims from a source marked proposed go only in a `## Proposed` section of the page they affect. Never let them replace what exists. The one exception is the source's own summary page, which describes the proposal throughout.
+
+## When claims disagree
+
+1. A claim cited as `Stated by <person>` outranks a written source.
+2. A newer stated claim outranks an older one.
+3. Between written sources, newer content about what exists outranks older content.
+
+If this settles it, keep the claim that wins. If it doesn't, never invent a version that makes both true. Leave the page's existing claim as it is and record the conflict as a todo in a `## Conflicts` section of that page:
+
+`- [ ] Conflict: [[RFC 12]] says X; [[Payments architecture]] says Y`
+
+## Pages
+
+- Search for an existing page before creating one. Names are unique across the wiki, ignoring case.
+- Every page except a summary page needs a `parent`, or a link from another page.

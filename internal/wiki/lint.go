@@ -2,11 +2,13 @@ package wiki
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -34,7 +36,7 @@ var (
 	parentRE     = regexp.MustCompile(`^\[\[([^\]]+)\]\]$`)
 	qualifier    = `(?:\s+\((?:inferred|ambiguous|uncertain)\))?$`
 	// [[RFC 12]], optionally with the raw file and line: [[RFC 12]], raw/rfc-12/rfc-12.md:90
-	sourceCiteRE = regexp.MustCompile(`^\[\[([^\]]+)\]\](?:,\s*raw/\S+:[1-9][0-9]*)?` + qualifier)
+	sourceCiteRE = regexp.MustCompile(`^\[\[([^\]]+)\]\](?:,\s*(raw/.+):([1-9][0-9]*))?` + qualifier)
 	// Stated by Ada Lovelace <ada@example.com>, 2026-12-18
 	statedCiteRE = regexp.MustCompile(`^Stated by [^<>]*\S <[^<>\s@]+@[^<>\s@]+>, ([0-9]{4}-[0-9]{2}-[0-9]{2})` + qualifier)
 )
@@ -203,6 +205,18 @@ func (w *Wiki) Lint() ([]Problem, error) {
 		return nil
 	}
 
+	srcs, err := w.Sources()
+	if err != nil {
+		return nil, err
+	}
+	sources, raw := map[string]*Source{}, map[string][]rawFile{} // by summary page path
+	for _, s := range srcs {
+		sources[s.Path] = s
+		if raw[s.Path], err = w.rawFiles(s); err != nil {
+			return nil, err
+		}
+	}
+
 	var problems []Problem
 	linked := map[string]bool{} // lowercased names that another page links to
 	for _, pg := range pages {
@@ -260,6 +274,15 @@ func (w *Wiki) Lint() ([]Problem, error) {
 				}
 				if target != nil && target.PageKind == summaryPageKind {
 					cites[id] = target
+					if m[2] != "" {
+						line, err := strconv.Atoi(m[3])
+						if err != nil {
+							line = math.MaxInt // too long for an int, so past any file's end
+						}
+						if msg := rawCitation(sources[target.path], raw[target.path], m[2], line); msg != "" {
+							report(d.line, "footnote [^%s]: %s", id, msg)
+						}
+					}
 				}
 				continue // a missing page is reported as a broken link
 			}

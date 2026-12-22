@@ -24,8 +24,9 @@ func lint(t *testing.T, w *wiki.Wiki) string {
 func TestLintReportsEachProblemWithFileAndLine(t *testing.T) {
 	w := testWiki(t)
 	pages := map[string]string{
-		"summary/RFC 12.md":      "---\nkind: summary\nproposed: true\n---\n\n# RFC 12\n\nProposes backoff.[^1]\n\n[^1]: [[RFC 12]]\n",
-		"summary/Ops runbook.md": "---\nkind: summary\nproposed: false\n---\n",
+		"summary/RFC 12.md": "---\nkind: summary\nproposed: true\n---\n\n# RFC 12\n\nProposes backoff.[^1]\n\n[^1]: [[RFC 12]]\n",
+		// run.md was deleted upstream and is pending, so citing it is fine.
+		"summary/Ops runbook.md": "---\nkind: summary\nproposed: false\nraw: raw/ops-runbook\ningested:\n  run.md: 3f9c2e1a0b4d\n---\n",
 		// A clean page: every kind of claim cited, every citation form accepted.
 		"entity/Payments.md": `---
 kind: entity
