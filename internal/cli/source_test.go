@@ -209,3 +209,77 @@ func TestPullTakesWhatsDueAndReportsFailuresByName(t *testing.T) {
 		t.Errorf("log.md:\n%s", log)
 	}
 }
+
+// inHead returns the files committed under path in the wiki at dir.
+func inHead(t *testing.T, dir, path string) string {
+	t.Helper()
+	return git(t, dir, "ls-tree", "-r", "--name-only", "HEAD", "--", path)
+}
+
+func TestIgnoredRawFilesAreCommitted(t *testing.T) {
+	for name, tc := range map[string]struct{ upstream, wiki, global string }{
+		"source's own .gitignore": {upstream: "*.txt\n"},
+		"wiki's .gitignore":       {wiki: "raw/\nsummary/\n"},
+		"user's global ignores":   {global: "*.txt\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env(t)
+			dir := newWiki(t, "w")
+			up := upstream(t, "p", map[string]string{"m.md": "m\n"})
+			// Force-add, as upstream must to track a file its own .gitignore matches.
+			for f, content := range map[string]string{"kept.txt": "one\n", "gone.txt": "g\n", ".gitignore": tc.upstream} {
+				write(t, filepath.Join(up, f), content)
+				git(t, up, "add", "-f", f)
+			}
+			git(t, up, "commit", "-q", "-m", "ignored files")
+			if tc.wiki != "" {
+				write(t, filepath.Join(dir, ".gitignore"), ".loremd/\n"+tc.wiki)
+				mustRun(t, "commit", "--wiki", dir)
+			}
+			if tc.global != "" {
+				ignore, config := filepath.Join(t.TempDir(), "ignore"), filepath.Join(t.TempDir(), "config")
+				write(t, ignore, tc.global)
+				write(t, config, "[core]\n\texcludesFile = "+ignore+"\n")
+				t.Setenv("GIT_CONFIG_GLOBAL", config)
+			}
+			write(t, filepath.Join(dir, ".loremd", "scratch"), "local\n")
+
+			mustRun(t, "add", "git", up, "--wiki", dir, "--once", "--yes")
+			if got, want := inHead(t, dir, "raw"), "raw/p/.gitignore\nraw/p/gone.txt\nraw/p/kept.txt\nraw/p/m.md\n"; got != want {
+				t.Errorf("after add, committed:\n%swant:\n%s", got, want)
+			}
+			if inHead(t, dir, "summary") != "summary/p.md\n" {
+				t.Error("summary page not committed")
+			}
+			if log := read(t, filepath.Join(dir, "log.md")); !strings.Contains(log, "- created [[p]]\n") {
+				t.Errorf("log.md:\n%s", log)
+			}
+
+			write(t, filepath.Join(up, "kept.txt"), "two\n")
+			write(t, filepath.Join(up, "new.txt"), "n\n")
+			git(t, up, "add", "-f", "kept.txt", "new.txt")
+			git(t, up, "rm", "-q", "gone.txt")
+			git(t, up, "commit", "-q", "-m", "change")
+			mustRun(t, "pull", "p", "--wiki", dir)
+			if got, want := inHead(t, dir, "raw"), "raw/p/.gitignore\nraw/p/kept.txt\nraw/p/m.md\nraw/p/new.txt\n"; got != want {
+				t.Errorf("after pull, committed:\n%swant:\n%s", got, want)
+			}
+			if git(t, dir, "show", "HEAD:raw/p/kept.txt") != "two\n" {
+				t.Error("changed ignored file not committed")
+			}
+			if got := inHead(t, dir, ".loremd"); got != "" {
+				t.Errorf("committed files that must stay ignored:\n%s", got)
+			}
+		})
+	}
+}
+
+func TestSourceWithNothingToPullIsAdded(t *testing.T) {
+	env(t)
+	dir := newWiki(t, "w")
+	up := upstream(t, "p", map[string]string{"logo.png": "\x89PNG\x00\xff\xfe"})
+	mustRun(t, "add", "git", up, "--wiki", dir, "--once", "--yes")
+	if inHead(t, dir, "summary") != "summary/p.md\n" {
+		t.Error("summary page not committed")
+	}
+}
