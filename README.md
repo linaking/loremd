@@ -62,6 +62,10 @@ loremd adds what the pattern leaves open: traceable citations, cheap refresh fro
 
 What loremd must do is in [`docs/product.md`](docs/product.md), and how it's built is in [`docs/architecture.md`](docs/architecture.md). The reasoning behind key design decisions is in [`docs/adr/`](docs/adr/).
 
+## Contributing
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md). Report security issues as [`SECURITY.md`](SECURITY.md) describes.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
