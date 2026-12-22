@@ -190,7 +190,8 @@ func (w *Wiki) restore(raw string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := w.git("clean", "-fdq", "--", rel); err != nil {
+	// -x removes ignored files too: the pull may have written some.
+	if _, err := w.git("clean", "-fdqx", "--", rel); err != nil {
 		return err
 	}
 	// A source never committed yet has nothing at HEAD to check out.

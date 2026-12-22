@@ -231,3 +231,75 @@ func TestHalfAppliedPullIsUndone(t *testing.T) {
 		t.Error("new raw file not removed")
 	}
 }
+
+func TestHalfAppliedPullIsUndoneForIgnoredFiles(t *testing.T) {
+	w := testWiki(t)
+	page := filepath.Join(w.Root, "summary", "RFC 12.md")
+	raw := filepath.Join(w.Root, "raw", "rfc-12")
+	put(t, page, rfcPage)
+	put(t, filepath.Join(raw, ".gitignore"), "*.txt\nbuild/\n")
+	put(t, filepath.Join(raw, "keep.txt"), "kept\n")
+	put(t, filepath.Join(raw, "gone.txt"), "still here\n")
+	other := filepath.Join(w.Root, "raw", "other", "ignored.txt")
+	put(t, filepath.Join(w.Root, "raw", "other", ".gitignore"), "*.txt\n")
+	put(t, other, "another source's\n")
+	if _, _, err := w.Commit("add", "RFC 12", onlySource(t, w)); err != nil {
+		t.Fatal(err)
+	}
+	src := onlySource(t, w)
+	// The connector succeeds, but the summary page can't be updated.
+	put(t, page, "no frontmatter\n")
+	f := &fake{
+		files:  map[string]string{"keep.txt": "changed\n", "new.txt": "n\n", "build/out.md": "o\n"},
+		result: connector.Pull{Deleted: []string{"gone.txt"}, PullRecord: json.RawMessage(`1`)},
+	}
+	if err := w.Pull(src, f, today); err == nil {
+		t.Fatal("pull succeeded without updating its summary page")
+	}
+	if get(t, filepath.Join(raw, "keep.txt")) != "kept\n" || get(t, filepath.Join(raw, "gone.txt")) != "still here\n" {
+		t.Error("ignored raw files not restored")
+	}
+	for _, name := range []string{"new.txt", "build"} {
+		if _, err := os.Stat(filepath.Join(raw, name)); !os.IsNotExist(err) {
+			t.Errorf("%s not removed", name)
+		}
+	}
+	if get(t, other) != "another source's\n" {
+		t.Error("undoing one source's pull touched another's files")
+	}
+}
+
+// A raw folder name can arrive from a teammate's push, so git must not read it as a pattern.
+func TestARawFolderNameIsNotAPattern(t *testing.T) {
+	w := testWiki(t)
+	page := filepath.Join(w.Root, "summary", "RFC 12.md")
+	other := filepath.Join(w.Root, "raw", "other", "a.md")
+	put(t, page, strings.Replace(rfcPage, "raw: raw/rfc-12", `raw: "raw/*"`, 1))
+	put(t, other, "a\n")
+	src := onlySource(t, w)
+	put(t, page, "no frontmatter\n")
+	if err := w.Pull(src, &fake{files: map[string]string{"b.md": "b\n"}, result: connector.Pull{PullRecord: json.RawMessage(`1`)}}, today); err == nil {
+		t.Fatal("pull succeeded without updating its summary page")
+	}
+	if get(t, other) != "a\n" {
+		t.Error("undoing the pull touched another source's files")
+	}
+}
+
+func TestCommitReportsAGitFailureAndUndoesItsLogEntry(t *testing.T) {
+	w := testWiki(t)
+	log := filepath.Join(w.Root, "log.md")
+	before := get(t, log)
+	hook := filepath.Join(w.Root, ".git", "hooks", "pre-commit")
+	put(t, hook, "#!/bin/sh\nexit 1\n")
+	if err := os.Chmod(hook, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(w.Root, "entity", "A.md"), "---\nkind: entity\n---\n")
+	if _, committed, err := w.Commit("edit", "hand edits"); err == nil || committed {
+		t.Errorf("a refused git commit gave committed %v, error %v", committed, err)
+	}
+	if get(t, log) != before {
+		t.Error("log.md kept the entry of a commit that failed")
+	}
+}

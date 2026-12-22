@@ -130,7 +130,8 @@ func Init(dir, name string) (_ *Wiki, err error) {
 }
 
 func (w *Wiki) git(args ...string) (string, error) {
-	cmd := exec.Command("git", append([]string{"-C", w.Root}, args...)...)
+	// Paths are literal, so a raw folder or page named with a * never matches another's files.
+	cmd := exec.Command("git", append([]string{"--literal-pathspecs", "-C", w.Root}, args...)...)
 	out, err := cmd.Output()
 	if err != nil {
 		var ee *exec.ExitError

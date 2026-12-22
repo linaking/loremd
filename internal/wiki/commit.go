@@ -11,10 +11,17 @@ import (
 
 // Commit rebuilds index.md, appends a log.md entry listing the pages changed and
 // makes one git commit of everything in the working tree. The caller holds the lock.
+// Ignore rules apply, except to what a pull wrote for the pulled sources.
 // It returns false when there's nothing to commit.
-func (w *Wiki) Commit(op, title string) ([]Change, bool, error) {
+func (w *Wiki) Commit(op, title string, pulled ...*Source) ([]Change, bool, error) {
 	if err := w.RebuildIndex(); err != nil {
 		return nil, false, err
+	}
+	// Stage these before reading the status, which leaves out ignored files.
+	for _, s := range pulled {
+		if err := w.stagePulled(s); err != nil {
+			return nil, false, err
+		}
 	}
 	status, err := w.git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames")
 	if err != nil {
@@ -34,7 +41,7 @@ func (w *Wiki) Commit(op, title string) ([]Change, bool, error) {
 	if err := os.WriteFile(logPath, newLog, 0o644); err != nil {
 		return nil, false, err
 	}
-	if _, err := w.git("add", "--all"); err == nil {
+	if _, err = w.git("add", "--all"); err == nil {
 		_, err = w.git("commit", "-q", "-m", commitMessage(op, title))
 	}
 	if err != nil {
@@ -42,6 +49,34 @@ func (w *Wiki) Commit(op, title string) ([]Change, bool, error) {
 		return nil, false, errors.Join(err, os.WriteFile(logPath, oldLog, 0o644))
 	}
 	return changes, true, nil
+}
+
+// stagePulled stages a source's summary page and raw folder whatever the ignore
+// rules say: a .gitignore pulled from upstream applies inside the raw folder.
+func (w *Wiki) stagePulled(s *Source) error {
+	raw, err := w.rawDir(s)
+	if err != nil {
+		return err
+	}
+	for _, path := range []string{s.Path, raw} {
+		rel, err := filepath.Rel(w.Root, path)
+		if err != nil {
+			return err
+		}
+		// git add fails on a path that matches no file, such as the raw folder of
+		// a source with nothing in it. Without an exclude option, ls-files lists ignored files too.
+		files, err := w.git("ls-files", "--cached", "--others", "--", rel)
+		if err != nil {
+			return err
+		}
+		if files == "" {
+			continue
+		}
+		if _, err := w.git("add", "--all", "--force", "--", rel); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // pageChanges reads `git status --porcelain=v1 -z` and returns the pages it touches.

@@ -87,7 +87,7 @@ func addCmd() *cobra.Command {
 			if err := w.Pull(src, c, time.Now()); err != nil {
 				return errors.Join(err, w.RemoveSource(src))
 			}
-			if _, _, err := w.Commit("add", name); err != nil {
+			if _, _, err := w.Commit("add", name, src); err != nil {
 				return err
 			}
 			fmt.Fprintf(out, "Added %s and pulled it into %s\n", name, src.Raw)
@@ -185,6 +185,7 @@ func pullCmd() *cobra.Command {
 			now := time.Now()
 			out, errOut := cmd.OutOrStdout(), cmd.ErrOrStderr()
 			var due, pulled, failed []string
+			var pulledSrcs []*wiki.Source
 			fail := func(s *wiki.Source, err error) {
 				fmt.Fprintf(errOut, "%s: %v\n", s.Name, err)
 				failed = append(failed, s.Name)
@@ -215,13 +216,14 @@ func pullCmd() *cobra.Command {
 					continue
 				}
 				pulled = append(pulled, s.Name)
+				pulledSrcs = append(pulledSrcs, s)
 			}
 			if len(due) == 0 && len(failed) == 0 {
 				fmt.Fprintln(out, "Nothing is due.")
 				return nil
 			}
 			if len(pulled) > 0 {
-				_, committed, err := w.Commit("pull", strings.Join(pulled, ", "))
+				_, committed, err := w.Commit("pull", strings.Join(pulled, ", "), pulledSrcs...)
 				if err != nil {
 					return err
 				}
