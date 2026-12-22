@@ -1,6 +1,7 @@
 package wiki
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -19,6 +20,8 @@ type Lock struct {
 	Holder    string    `toml:"holder"`
 	Operation string    `toml:"operation"`
 	Since     time.Time `toml:"since"`
+	// Batch is what an open ingest session covers. Only a print-mode session has one.
+	Batch []Batch `toml:"batch,omitempty"`
 }
 
 func (l *Lock) String() string {
@@ -37,6 +40,9 @@ func (l *Lock) String() string {
 type LockedError struct{ Lock *Lock }
 
 func (e *LockedError) Error() string {
+	if len(e.Lock.Batch) > 0 {
+		return fmt.Sprintf("a session is open, held by %s; close it with loremd commit, abandon it with loremd commit --abort, or rerun with --force", e.Lock)
+	}
 	return fmt.Sprintf("the wiki is locked by %s; if that lock is stale, rerun with --force", e.Lock)
 }
 
@@ -78,6 +84,31 @@ func (w *Wiki) readLock() *Lock {
 		return &Lock{Holder: "an unreadable lock at " + w.lockPath()}
 	}
 	return &l
+}
+
+// OpenSession turns the lock the caller holds into a session that outlives this
+// process, recording the batch the agent was given.
+func (w *Wiki) OpenSession(batch []Batch) error {
+	l := w.readLock()
+	l.Batch = batch
+	var b bytes.Buffer
+	if err := toml.NewEncoder(&b).Encode(l); err != nil {
+		return err
+	}
+	// Rename, so a reader never sees half a lock.
+	tmp := w.lockPath() + ".tmp"
+	if err := os.WriteFile(tmp, b.Bytes(), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, w.lockPath())
+}
+
+// Session is the open print-mode session, or nil if there is none.
+func (w *Wiki) Session() *Lock {
+	if l := w.readLock(); len(l.Batch) > 0 {
+		return l
+	}
+	return nil
 }
 
 // Unlock releases the lock.

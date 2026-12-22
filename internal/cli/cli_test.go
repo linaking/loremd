@@ -254,6 +254,8 @@ func TestCommitHandEditsFromOutsideTheWiki(t *testing.T) {
 	write(t, filepath.Join(dir, "concept", "idempotency.md"), "---\nkind: concept\ndescription: Retries are safe.\nparent: \"[[Ledger]]\"\n---\n")
 	write(t, filepath.Join(dir, "Loose.md"), "No frontmatter, just [[Ledger]].[^1]\n\n[^1]: Stated by Ada Lovelace <ada@example.com>, 2026-12-18\n")
 	write(t, filepath.Join(dir, "raw", "rfc", "notes.md"), "---\nkind: entity\n---\nraw is not a page\n")
+	git(t, dir, "add", "raw")
+	git(t, dir, "commit", "-qm", "as a pull would")
 
 	mustRun(t, "commit", "--wiki", "payments")
 
@@ -283,8 +285,8 @@ func TestCommitHandEditsFromOutsideTheWiki(t *testing.T) {
 	if strings.Contains(log, "notes") {
 		t.Errorf("log.md lists a raw file as a page:\n%s", log)
 	}
-	if commitCount(t, dir) != "2" || git(t, dir, "status", "--porcelain") != "" {
-		t.Errorf("want 2 commits and a clean tree, got %s commits:\n%s", commitCount(t, dir), git(t, dir, "status", "--porcelain"))
+	if commitCount(t, dir) != "3" || git(t, dir, "status", "--porcelain") != "" {
+		t.Errorf("want 3 commits and a clean tree, got %s commits:\n%s", commitCount(t, dir), git(t, dir, "status", "--porcelain"))
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".loremd", "lock")); !os.IsNotExist(err) {
 		t.Errorf("lock not released: %v", err)
@@ -292,7 +294,7 @@ func TestCommitHandEditsFromOutsideTheWiki(t *testing.T) {
 
 	// Unchanged wiki: the index rebuilds byte-identical, so there's nothing to commit.
 	out := mustRun(t, "commit", "--wiki", "payments")
-	if !strings.Contains(out, "Nothing to commit") || commitCount(t, dir) != "2" {
+	if !strings.Contains(out, "Nothing to commit") || commitCount(t, dir) != "3" {
 		t.Errorf("unchanged wiki committed (%s commits):\n%s", commitCount(t, dir), out)
 	}
 

@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/linaking/loremd/internal/wiki"
 	"github.com/spf13/cobra"
@@ -23,9 +24,12 @@ func lock(cmd *cobra.Command, w *wiki.Wiki, op string, force bool) error {
 	return w.Lock(op)
 }
 
-// commitLocked lints the whole wiki and, if it passes, commits once with op
+// commitLocked refuses raw sources changed without a pull, then lints the whole wiki and, if it passes, commits once with op
 // and title. The caller holds the lock. A failed lint leaves edits in place.
 func commitLocked(cmd *cobra.Command, w *wiki.Wiki, op, title string) error {
+	if err := w.CheckRaw(); err != nil {
+		return fmt.Errorf("nothing committed: %w", err)
+	}
 	if err := lintWiki(cmd.OutOrStdout(), w); err != nil {
 		return fmt.Errorf("%w; nothing committed, edits left in place", err)
 	}
@@ -44,16 +48,53 @@ func commitLocked(cmd *cobra.Command, w *wiki.Wiki, op, title string) error {
 	return nil
 }
 
+// closeSession commits an ingest session's edits, recording exactly its batch as
+// ingested, and releases the lock. If anything fails the session stays open.
+func closeSession(cmd *cobra.Command, w *wiki.Wiki, s *wiki.Lock) error {
+	var names []string
+	for _, b := range s.Batch {
+		names = append(names, b.Source)
+	}
+	// Mark before linting, so lint checks citations into the files just ingested.
+	undo, err := w.MarkIngested(s.Batch)
+	if err == nil {
+		err = commitLocked(cmd, w, s.Operation, strings.Join(names, ", "))
+	}
+	if err != nil {
+		return errors.Join(err, undo(), errors.New("the session is still open: fix this and run loremd commit again"))
+	}
+	return w.Unlock()
+}
+
+// abortSession releases an open session's lock and leaves its edits in place.
+func abortSession(cmd *cobra.Command, w *wiki.Wiki) error {
+	s := w.Session()
+	if s == nil {
+		return errors.New("no session is open")
+	}
+	if err := w.Unlock(); err != nil {
+		return err
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "Abandoned the session held by %s. Edits are left in place, and its files are still pending.\n", s)
+	return nil
+}
+
 func commitCmd() *cobra.Command {
-	var force bool
+	var force, abort bool
 	cmd := &cobra.Command{
 		Use:   "commit",
-		Short: "Commit hand edits: lint, rebuild index.md, append to log.md, commit once",
+		Short: "Close an ingest session, or commit hand edits: lint, rebuild index.md, append to log.md, commit once",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			w, err := resolve(cmd)
 			if err != nil {
 				return err
+			}
+			if abort {
+				return abortSession(cmd, w)
+			}
+			if s := w.Session(); s != nil && !force {
+				return closeSession(cmd, w, s)
 			}
 			if err := lock(cmd, w, "commit", force); err != nil {
 				return err
@@ -64,5 +105,7 @@ func commitCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&force, "force", false, "remove another holder's lock first, printing whose it was")
+	cmd.Flags().BoolVar(&abort, "abort", false, "abandon the open session: release its lock and leave edits in place")
+	cmd.MarkFlagsMutuallyExclusive("force", "abort")
 	return cmd
 }
