@@ -241,11 +241,11 @@ func pullCmd() *cobra.Command {
 				failed = append(failed, s.Name)
 			}
 			if len(args) == 1 {
-				i := slices.IndexFunc(srcs, func(s *wiki.Source) bool { return strings.EqualFold(s.Name, args[0]) })
-				if i < 0 {
-					return fmt.Errorf("no source named %q", args[0])
+				s, err := findSource(srcs, args[0])
+				if err != nil {
+					return err
 				}
-				srcs = srcs[i : i+1]
+				srcs = []*wiki.Source{s}
 			}
 			for _, s := range srcs {
 				isDue, err := s.Due(now)
@@ -317,4 +317,13 @@ func pullCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&force, "force", false, "remove another holder's lock first, printing whose it was")
 	return cmd
+}
+
+// findSource finds a source by name, ignoring case.
+func findSource(srcs []*wiki.Source, name string) (*wiki.Source, error) {
+	i := slices.IndexFunc(srcs, func(s *wiki.Source) bool { return strings.EqualFold(s.Name, name) })
+	if i < 0 {
+		return nil, fmt.Errorf("no source named %q", name)
+	}
+	return srcs[i], nil
 }
