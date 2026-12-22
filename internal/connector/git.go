@@ -24,7 +24,7 @@ type gitRecord struct {
 }
 
 func (Git) Describe() (Description, error) {
-	return Description{Protocol: Protocol, Kind: "git", Summary: "A folder or file in a git repo: <repo>[//<path>]"}, nil
+	return Description{Protocol: Protocol, SourceKind: "git", Summary: "A folder or file in a git repo: <repo>[//<path>]"}, nil
 }
 
 func (Git) Preview(req Request) (Preview, error) {

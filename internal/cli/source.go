@@ -16,7 +16,7 @@ func addCmd() *cobra.Command {
 	var name, every string
 	var once, proposed, yes, force bool
 	cmd := &cobra.Command{
-		Use:   "add [kind] [target]",
+		Use:   "add [source-kind] [target]",
 		Short: "Preview a source, confirm, write its summary page and pull it",
 		Args:  cobra.MaximumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
@@ -24,11 +24,11 @@ func addCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			kind, err := arg(args, 0, "the source kind", func() (string, error) { return askSelect("What kind of source?", connector.Kinds) })
+			sourceKind, err := arg(args, 0, "the source kind", func() (string, error) { return askSelect("Source kind", connector.SourceKinds()) })
 			if err != nil {
 				return err
 			}
-			c, err := connector.Get(kind)
+			c, err := connector.Get(sourceKind)
 			if err != nil {
 				return err
 			}
@@ -80,7 +80,7 @@ func addCmd() *cobra.Command {
 				}
 			}
 
-			src := &wiki.Source{Connector: kind, Target: target, Interval: interval, Proposed: proposed}
+			src := &wiki.Source{SourceKind: sourceKind, Target: target, Interval: interval, Proposed: proposed}
 			if err := w.AddSource(name, src); err != nil {
 				return err
 			}
@@ -139,15 +139,22 @@ func sourceName(w *wiki.Wiki, title string) (string, error) {
 	if ok, err := free(title); ok || err != nil {
 		return title, err
 	}
-	if title == "" {
-		if !interactive() {
-			return "", errors.New("the source has no title; pass --name")
-		}
-		return askString("Name for the summary page", "")
+	suggestion, prompt := "", "Name for the summary page"
+	if title != "" {
+		suggestion, prompt = title+" (source)", fmt.Sprintf("%q is taken. Name for the summary page", title)
 	}
-	suggestion := title + " (source)"
 	if interactive() {
-		return askString(fmt.Sprintf("%q is taken. Name for the summary page", title), suggestion)
+		// Ask until the name is free, so the user never confirms a name AddSource will refuse.
+		for {
+			name, err := askString(prompt, suggestion)
+			if ok, ferr := free(name); err != nil || ferr != nil || ok {
+				return name, errors.Join(err, ferr)
+			}
+			suggestion, prompt = name, fmt.Sprintf("%q is taken or isn't a valid page name. Try another", name)
+		}
+	}
+	if title == "" {
+		return "", errors.New("the source has no title; pass --name")
 	}
 	if ok, err := free(suggestion); ok || err != nil {
 		return suggestion, err
@@ -159,7 +166,7 @@ func pullCmd() *cobra.Command {
 	var force bool
 	cmd := &cobra.Command{
 		Use:   "pull [source]",
-		Short: "Pull what's due from every source, or refresh one source",
+		Short: "Pull what's due from every source, or pull one source now",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			w, err := resolve(cmd)
@@ -199,7 +206,7 @@ func pullCmd() *cobra.Command {
 					continue
 				}
 				due = append(due, s.Name)
-				c, err := connector.Get(s.Connector)
+				c, err := connector.Get(s.SourceKind)
 				if err == nil {
 					err = w.Pull(s, c, now)
 				}

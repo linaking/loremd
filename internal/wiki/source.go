@@ -24,11 +24,12 @@ const dateFormat = "2006-01-02"
 // Source is a source as its summary page registers it (ADR 0002). Field order is
 // the frontmatter order a new summary page gets.
 type Source struct {
-	Name      string `yaml:"-"`
-	Path      string `yaml:"-"` // the summary page's absolute path
-	PageKind  string `yaml:"kind"`
-	Connector string `yaml:"connector"`
-	Target    string `yaml:"target"`
+	Name     string `yaml:"-"`
+	Path     string `yaml:"-"` // the summary page's absolute path
+	PageKind string `yaml:"kind"`
+	// SourceKind names the connector that pulls the source.
+	SourceKind string `yaml:"connector"`
+	Target     string `yaml:"target"`
 	// Interval is "once" for a one-off source, else days or weeks: "7d", "4w".
 	Interval string `yaml:"interval"`
 	Proposed bool   `yaml:"proposed"`
@@ -132,11 +133,24 @@ func (w *Wiki) Pull(s *Source, c connector.Connector, today time.Time) error {
 			return fmt.Errorf("connector asked to delete %q, outside the source's raw folder", d)
 		}
 	}
+	// Undo a half-applied pull, so a later commit of other sources doesn't take it.
+	if err := applyPull(raw, tmp, res); err != nil {
+		return errors.Join(err, w.restore(raw))
+	}
+	s.Pulled, s.PullRecord = today.Format(dateFormat), string(res.PullRecord)
+	if err := setFrontmatter(s.Path, [][2]string{{"pulled", s.Pulled}, {"pull_record", s.PullRecord}}); err != nil {
+		return errors.Join(err, w.restore(raw))
+	}
+	return nil
+}
+
+// applyPull makes raw match a pull's result: files gone upstream are deleted,
+// and the files the connector wrote into tmp overwrite raw's.
+func applyPull(raw, tmp string, res connector.Pull) error {
 	pulled, err := regularFiles(tmp)
 	if err != nil {
 		return err
 	}
-
 	gone := res.Deleted
 	if res.Complete {
 		have, err := regularFiles(raw)
@@ -167,8 +181,24 @@ func (w *Wiki) Pull(s *Source, c connector.Connector, today time.Time) error {
 			return err
 		}
 	}
-	s.Pulled, s.PullRecord = today.Format(dateFormat), string(res.PullRecord)
-	return setFrontmatter(s.Path, [][2]string{{"pulled", s.Pulled}, {"pull_record", s.PullRecord}})
+	return nil
+}
+
+// restore puts a raw folder back as it was at the last commit.
+func (w *Wiki) restore(raw string) error {
+	rel, err := filepath.Rel(w.Root, raw)
+	if err != nil {
+		return err
+	}
+	if _, err := w.git("clean", "-fdq", "--", rel); err != nil {
+		return err
+	}
+	// A source never committed yet has nothing at HEAD to check out.
+	if at, err := w.git("ls-tree", "HEAD", "--", filepath.ToSlash(rel)); err != nil || at == "" {
+		return err
+	}
+	_, err = w.git("checkout", "-q", "HEAD", "--", rel)
+	return err
 }
 
 // regularFiles lists the regular files under dir as slash-separated relative paths.

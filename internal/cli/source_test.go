@@ -129,7 +129,7 @@ func TestAddNeedsItsArgumentsWithoutATerminal(t *testing.T) {
 	}
 }
 
-func TestPullRefreshesOneSourceAndSkipsUnchangedContent(t *testing.T) {
+func TestPullOfOneSourceSkipsUnchangedContent(t *testing.T) {
 	env(t)
 	dir := newWiki(t, "w")
 	up := upstream(t, "payments", map[string]string{"docs/a.md": "alpha\n", "docs/sub/b.md": "beta\n", "README.md": "r\n"})

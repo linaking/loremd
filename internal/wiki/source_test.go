@@ -203,3 +203,31 @@ func TestDue(t *testing.T) {
 		t.Error("a bad interval was accepted")
 	}
 }
+
+func TestHalfAppliedPullIsUndone(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root ignores file permissions")
+	}
+	w := testWiki(t)
+	page := filepath.Join(w.Root, "summary", "RFC 12.md")
+	put(t, page, rfcPage)
+	put(t, filepath.Join(w.Root, "raw", "rfc-12", "keep.md"), "kept\n")
+	if _, _, err := w.Commit("add", "RFC 12"); err != nil {
+		t.Fatal(err)
+	}
+	// The connector succeeds, but the summary page can't be written.
+	if err := os.Chmod(page, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	f := &fake{files: map[string]string{"keep.md": "changed\n", "new.md": "n\n"}, result: connector.Pull{PullRecord: json.RawMessage(`1`)}}
+	if err := w.Pull(onlySource(t, w), f, today); err == nil {
+		t.Fatal("pull succeeded without writing its summary page")
+	}
+	raw := filepath.Join(w.Root, "raw", "rfc-12")
+	if get(t, filepath.Join(raw, "keep.md")) != "kept\n" {
+		t.Error("changed raw file not restored")
+	}
+	if _, err := os.Stat(filepath.Join(raw, "new.md")); !os.IsNotExist(err) {
+		t.Error("new raw file not removed")
+	}
+}

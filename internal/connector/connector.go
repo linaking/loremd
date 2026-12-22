@@ -5,6 +5,8 @@ package connector
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 )
 
 // Protocol is the connector protocol version this CLI speaks.
@@ -23,9 +25,9 @@ type Request struct {
 
 // Description answers describe.
 type Description struct {
-	Protocol int    `json:"protocol"`
-	Kind     string `json:"kind"`
-	Summary  string `json:"summary"`
+	Protocol   int    `json:"protocol"`
+	SourceKind string `json:"kind"`
+	Summary    string `json:"summary"`
 }
 
 // Preview answers preview: exactly the files a pull would write, and the source's title.
@@ -50,14 +52,16 @@ type Connector interface {
 	Pull(req Request) (Pull, error)
 }
 
-// Kinds lists the built-in source kinds.
-var Kinds = []string{"git"}
+// builtins are the built-in connectors by source kind.
+var builtins = map[string]Connector{"git": Git{}}
+
+// SourceKinds lists the built-in source kinds.
+func SourceKinds() []string { return slices.Sorted(maps.Keys(builtins)) }
 
 // Get returns the connector for a source kind.
-func Get(kind string) (Connector, error) {
-	switch kind {
-	case "git":
-		return Git{}, nil
+func Get(sourceKind string) (Connector, error) {
+	if c, ok := builtins[sourceKind]; ok {
+		return c, nil
 	}
-	return nil, fmt.Errorf("no connector for source kind %q", kind)
+	return nil, fmt.Errorf("no connector for source kind %q", sourceKind)
 }
