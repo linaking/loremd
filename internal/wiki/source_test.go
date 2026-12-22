@@ -303,3 +303,28 @@ func TestCommitReportsAGitFailureAndUndoesItsLogEntry(t *testing.T) {
 		t.Error("log.md kept the entry of a commit that failed")
 	}
 }
+
+func TestHalfAppliedPullIsUndoneWhenFoldersAndFilesSwap(t *testing.T) {
+	w := testWiki(t)
+	page := filepath.Join(w.Root, "summary", "RFC 12.md")
+	raw := filepath.Join(w.Root, "raw", "rfc-12")
+	put(t, page, rfcPage)
+	put(t, filepath.Join(raw, "folder", "a.md"), "a\n")
+	put(t, filepath.Join(raw, "file"), "f\n")
+	if _, _, err := w.Commit("add", "RFC 12", onlySource(t, w)); err != nil {
+		t.Fatal(err)
+	}
+	src := onlySource(t, w)
+	// The connector succeeds, but the summary page can't be updated.
+	put(t, page, "no frontmatter\n")
+	f := &fake{
+		files:  map[string]string{"folder": "now a file\n", "file/b.md": "b\n"},
+		result: connector.Pull{Deleted: []string{"folder/a.md", "file"}, PullRecord: json.RawMessage(`1`)},
+	}
+	if err := w.Pull(src, f, today); err == nil || !strings.Contains(err.Error(), "no frontmatter") {
+		t.Fatalf("want the pull to fail on its summary page, got %v", err)
+	}
+	if get(t, filepath.Join(raw, "folder", "a.md")) != "a\n" || get(t, filepath.Join(raw, "file")) != "f\n" {
+		t.Error("raw files not restored")
+	}
+}
