@@ -11,13 +11,28 @@ import (
 )
 
 // lintWiki prints every problem lint finds in w and returns an error naming
-// how many there were, so the command exits non-zero.
-func lintWiki(out io.Writer, w *wiki.Wiki) error {
-	problems, err := w.Lint()
+// how many there were, so the command exits non-zero. It also returns the
+// known uncited claims.
+func lintWiki(out io.Writer, w *wiki.Wiki) ([]wiki.Problem, error) {
+	problems, known, err := w.Lint()
+	if err != nil {
+		return nil, err
+	}
+	return known, printProblems(out, problems)
+}
+
+// recordUncited creates uncited.txt and commits it the way loremd commit does.
+func recordUncited(cmd *cobra.Command, w *wiki.Wiki) (err error) {
+	if err := w.Lock("lint"); err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, w.Unlock()) }()
+	n, err := w.RecordUncited()
 	if err != nil {
 		return err
 	}
-	return printProblems(out, problems)
+	fmt.Fprintf(cmd.OutOrStdout(), "Recorded %d uncited claim(s) in %s\n", n, wiki.UncitedFile)
+	return commitLocked(cmd, w, "lint", "record uncited claims")
 }
 
 func printProblems(out io.Writer, problems []wiki.Problem) error {
@@ -31,7 +46,7 @@ func printProblems(out io.Writer, problems []wiki.Problem) error {
 }
 
 func lintCmd() *cobra.Command {
-	var llm, print bool
+	var llm, print, uncited, record bool
 	cmd := &cobra.Command{
 		Use:   "lint",
 		Short: "Check citations, links, parents, orphans and name clashes; --llm adds the health check",
@@ -39,7 +54,11 @@ func lintCmd() *cobra.Command {
 
 With --llm, the agent then runs the health check: it looks for contradictions, stale
 claims and missing cross-references, and reports them without changing the wiki. Only
-the checks that need no LLM decide the exit status.` + agentHelp,
+the checks that need no LLM decide the exit status.
+
+To adopt a wiki written before every claim needed a citation, --record-uncited
+records its uncited claims in ` + wiki.UncitedFile + ` and commits it. Lint doesn't fail on
+them until their text changes, and loremd commit drops each one once it's cited or gone.` + agentHelp,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if print && !llm {
@@ -49,9 +68,17 @@ the checks that need no LLM decide the exit status.` + agentHelp,
 			if err != nil {
 				return err
 			}
-			problems, err := w.Lint()
+			if record {
+				return recordUncited(cmd, w)
+			}
+			problems, known, err := w.Lint()
 			if err != nil {
 				return err
+			}
+			if uncited {
+				for _, p := range known {
+					fmt.Fprintln(cmd.OutOrStdout(), p)
+				}
 			}
 			var command, doc string
 			if llm {
@@ -70,6 +97,9 @@ the checks that need no LLM decide the exit status.` + agentHelp,
 			if found == nil {
 				fmt.Fprintln(cmd.OutOrStdout(), "No problems found.")
 			}
+			if len(known) > 0 && !uncited {
+				fmt.Fprintf(cmd.OutOrStdout(), "%d known uncited claim(s) remain in %s; --uncited lists them.\n", len(known), wiki.UncitedFile)
+			}
 			if !llm {
 				return found
 			}
@@ -87,6 +117,10 @@ the checks that need no LLM decide the exit status.` + agentHelp,
 	}
 	cmd.Flags().BoolVar(&llm, "llm", false, "then have the agent look for contradictions, stale claims and missing cross-references")
 	cmd.Flags().BoolVar(&print, "print", false, "with --llm, print the problems and instructions for the calling agent, even with an agent command configured")
+	cmd.Flags().BoolVar(&uncited, "uncited", false, "also list the known uncited claims recorded in "+wiki.UncitedFile)
+	cmd.Flags().BoolVar(&record, "record-uncited", false, "record every uncited claim in "+wiki.UncitedFile+" and commit; refuses if it exists")
+	cmd.MarkFlagsMutuallyExclusive("record-uncited", "llm")
+	cmd.MarkFlagsMutuallyExclusive("record-uncited", "uncited")
 	return cmd
 }
 

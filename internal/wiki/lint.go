@@ -19,6 +19,7 @@ type Problem struct {
 	Path string
 	Line int
 	Msg  string
+	key  string // for an uncited claim, its entry in uncited.txt
 }
 
 func (p Problem) String() string { return fmt.Sprintf("%s:%d: %s", p.Path, p.Line, p.Msg) }
@@ -47,6 +48,9 @@ type block struct {
 	text     string
 	todo     bool // a checkbox, which is a todo and not a claim
 	proposed bool // inside a ## Proposed section
+	item     bool // a list item
+	indent   int  // a list item's indent
+	cover    int  // the block whose citation also covers this one, or -1
 }
 
 type footDef struct {
@@ -88,12 +92,28 @@ func parse(lines []string, bodyStart int) parsed {
 	var def string // the footnote whose indented continuation lines follow
 	var fence string
 	var inTable, proposed bool
+	// What a citation covers (ADR 0005): a paragraph covers the list or table
+	// directly below it, with at most one blank line between, and a list item
+	// covers the items nested under it.
+	last, blanks := -1, 0 // the block just flushed, and blank lines since
+	var open []int        // the list items enclosing the next one, outermost first
+	inList, listCover, tableCover := false, -1, -1
 	flush := func() {
 		if cur != nil {
 			p.blocks = append(p.blocks, *cur)
 			cur = nil
+			last, blanks = len(p.blocks)-1, 0
 		}
 	}
+	// paraAbove is the paragraph directly above, or -1.
+	paraAbove := func() int {
+		if last >= 0 && blanks <= 1 && !p.blocks[last].item { // table rows never become last
+			return last
+		}
+		return -1
+	}
+	// cut ends what a following list or table could attach to.
+	cut := func() { last, inList, open = -1, false, nil }
 	for i := bodyStart; i < len(lines); i++ {
 		line, n := lines[i], i+1
 		trimmed := strings.TrimSpace(line)
@@ -105,6 +125,7 @@ func parse(lines []string, bodyStart int) parsed {
 		}
 		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
 			flush()
+			cut()
 			fence, def, inTable = trimmed[:3], "", false
 			continue
 		}
@@ -120,6 +141,7 @@ func parse(lines []string, bodyStart int) parsed {
 		switch {
 		case trimmed == "":
 			flush()
+			blanks++
 			def, inTable = "", false
 		case def != "" && (line[0] == ' ' || line[0] == '\t'):
 			d := p.defs[def]
@@ -127,6 +149,7 @@ func parse(lines []string, bodyStart int) parsed {
 			p.defs[def] = d
 		case headingRE.MatchString(line):
 			flush()
+			cut()
 			m := headingRE.FindStringSubmatch(line)
 			if len(m[1]) <= 2 {
 				proposed = len(m[1]) == 2 && strings.EqualFold(m[2], "Proposed")
@@ -134,6 +157,7 @@ func parse(lines []string, bodyStart int) parsed {
 			def, inTable = "", false
 		case footDefRE.MatchString(line):
 			flush()
+			cut()
 			m := footDefRE.FindStringSubmatch(line)
 			if _, dup := p.defs[m[1]]; !dup {
 				p.defs[m[1]] = footDef{n, strings.TrimSpace(m[2])}
@@ -141,20 +165,35 @@ func parse(lines []string, bodyStart int) parsed {
 			def, inTable = m[1], false
 		case strings.HasPrefix(trimmed, "|") && tableDelimRE.MatchString(trimmed):
 			cur, inTable, def = nil, true, "" // the row above was the header, not a claim
+			cut()
 		case inTable:
-			p.blocks = append(p.blocks, block{line: n, text: trimmed, proposed: proposed})
+			p.blocks = append(p.blocks, block{line: n, text: trimmed, proposed: proposed, cover: tableCover})
 		case listItemRE.MatchString(line):
 			flush()
 			text := listItemRE.FindStringSubmatch(line)[1]
-			cur = &block{line: n, text: text, todo: todoRE.MatchString(text), proposed: proposed}
+			indent := len(line) - len(strings.TrimLeft(line, " \t"))
+			for len(open) > 0 && p.blocks[open[len(open)-1]].indent >= indent {
+				open = open[:len(open)-1]
+			}
+			if !inList {
+				inList, listCover = true, paraAbove()
+			}
+			cover := listCover
+			if len(open) > 0 {
+				cover = open[len(open)-1]
+			}
+			cur = &block{line: n, text: text, todo: todoRE.MatchString(text), proposed: proposed, item: true, indent: indent, cover: cover}
+			open = append(open, len(p.blocks)) // where the next flush appends cur
 			def = ""
 		case strings.HasPrefix(trimmed, "|"):
 			flush() // maybe a table header; the delimiter row on the next line drops it
-			cur = &block{line: n, text: trimmed, proposed: proposed}
+			tableCover = paraAbove()
+			cur = &block{line: n, text: trimmed, proposed: proposed, cover: -1}
 			def = ""
 		default:
 			if cur == nil {
-				cur = &block{line: n, proposed: proposed}
+				cur = &block{line: n, proposed: proposed, cover: -1}
+				inList, open = false, nil
 			}
 			cur.text += " " + trimmed
 			def = ""
@@ -187,11 +226,16 @@ func readBody(path string) ([]string, int, error) {
 }
 
 // Lint runs every check that needs no LLM on the whole wiki (architecture
-// decisions 8 to 10, ADR 0005). Problems are sorted by file, then line.
-func (w *Wiki) Lint() ([]Problem, error) {
+// decisions 8 to 10, ADR 0005). Problems are sorted by file, then line. An
+// uncited claim recorded in uncited.txt isn't a problem: it comes back in known.
+func (w *Wiki) Lint() (problems, known []Problem, err error) {
 	pages, err := w.pages()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	left, err := w.readUncited() // entries not yet matched to a claim
+	if err != nil {
+		return nil, nil, err
 	}
 	byName := map[string][]page{}
 	for _, pg := range pages {
@@ -207,30 +251,29 @@ func (w *Wiki) Lint() ([]Problem, error) {
 
 	srcs, err := w.Sources()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	sources, raw := map[string]*Source{}, map[string][]rawFile{} // by summary page path
 	for _, s := range srcs {
 		sources[s.Path] = s
 		if raw[s.Path], err = w.rawFiles(s); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 
-	var problems []Problem
 	linked := map[string]bool{} // lowercased names that another page links to
 	for _, pg := range pages {
 		rel, err := filepath.Rel(w.Root, pg.path)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		rel = filepath.ToSlash(rel)
 		report := func(line int, format string, args ...any) {
-			problems = append(problems, Problem{rel, line, fmt.Sprintf(format, args...)})
+			problems = append(problems, Problem{Path: rel, Line: line, Msg: fmt.Sprintf(format, args...)})
 		}
 		lines, bodyStart, err := readBody(pg.path)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 
 		for _, other := range byName[strings.ToLower(pg.Name)] {
@@ -295,13 +338,23 @@ func (w *Wiki) Lint() ([]Problem, error) {
 			report(d.line, `footnote [^%s] isn't a citation: want "[[Summary page]]" with an optional ", raw/<file>:<line>", or "Stated by Name <email>, YYYY-MM-DD", then an optional (inferred), (ambiguous) or (uncertain)`, id)
 		}
 
-		for _, bl := range doc.blocks {
+		covered := make([]bool, len(doc.blocks))
+		for i, bl := range doc.blocks {
+			refs := footRefRE.FindAllStringSubmatch(codeSpanRE.ReplaceAllString(bl.text, ""), -1)
+			covered[i] = len(refs) > 0 || bl.cover >= 0 && covered[bl.cover]
 			if bl.todo || !says(bl.text) {
 				continue
 			}
-			refs := footRefRE.FindAllStringSubmatch(codeSpanRE.ReplaceAllString(bl.text, ""), -1)
-			if len(refs) == 0 {
-				report(bl.line, "claim has no footnote")
+			// A summary page's own source covers the whole page.
+			if !covered[i] && pg.PageKind != SummaryPageKind {
+				p := Problem{Path: rel, Line: bl.line, Msg: "claim has no footnote", key: uncitedKey(pg.Name, bl.text)}
+				if left[p.key] > 0 {
+					left[p.key]--
+					p.Msg = "known uncited claim"
+					known = append(known, p)
+				} else {
+					problems = append(problems, p)
+				}
 			}
 			for _, r := range refs {
 				if _, ok := doc.defs[r[1]]; !ok {
@@ -316,20 +369,22 @@ func (w *Wiki) Lint() ([]Problem, error) {
 	for _, pg := range pages {
 		if pg.PageKind != SummaryPageKind && !linked[strings.ToLower(pg.Name)] {
 			rel, _ := filepath.Rel(w.Root, pg.path)
-			problems = append(problems, Problem{filepath.ToSlash(rel), 1, fmt.Sprintf("orphan page: no other page links to [[%s]] and it has no parent", pg.Name)})
+			problems = append(problems, Problem{Path: filepath.ToSlash(rel), Line: 1, Msg: fmt.Sprintf("orphan page: no other page links to [[%s]] and it has no parent", pg.Name)})
 		}
 	}
 
-	slices.SortFunc(problems, func(a, b Problem) int {
-		if c := strings.Compare(a.Path, b.Path); c != 0 {
-			return c
-		}
-		if a.Line != b.Line {
-			return a.Line - b.Line
-		}
-		return strings.Compare(a.Msg, b.Msg)
-	})
-	return problems, nil
+	for _, ps := range [][]Problem{problems, known} {
+		slices.SortFunc(ps, func(a, b Problem) int {
+			if c := strings.Compare(a.Path, b.Path); c != 0 {
+				return c
+			}
+			if a.Line != b.Line {
+				return a.Line - b.Line
+			}
+			return strings.Compare(a.Msg, b.Msg)
+		})
+	}
+	return problems, known, nil
 }
 
 // LinksTo finds where other pages link to the page named name, ignoring case:
@@ -353,7 +408,7 @@ func (w *Wiki) LinksTo(name string) ([]Problem, error) {
 			return nil, err
 		}
 		at := func(line int) {
-			found = append(found, Problem{filepath.ToSlash(rel), line, fmt.Sprintf("links to [[%s]]", name)})
+			found = append(found, Problem{Path: filepath.ToSlash(rel), Line: line, Msg: fmt.Sprintf("links to [[%s]]", name)})
 		}
 		if s, ok := pg.Parent.(string); ok {
 			if m := parentRE.FindStringSubmatch(strings.TrimSpace(s)); m != nil && strings.EqualFold(linkTarget(m[1]), name) {

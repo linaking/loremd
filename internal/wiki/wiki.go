@@ -200,6 +200,6 @@ Rules for writing this wiki's pages. Edit them to suit the domain.
 - Every page starts with YAML frontmatter holding its ` + "`kind`" + `, a one-line ` + "`description`" + `, and optionally its ` + "`parent`" + ` as a wikilink, for example ` + "`parent: \"[[Payments]]\"`" + `.
 - A page's name is its filename. Names are unique across the wiki, ignoring case.
 - Link pages with name-based wikilinks: ` + "`[[Page name]]`" + `.
-- Every claim ends with a footnote citing a summary page or a stated claim.
+- Every claim ends with a footnote citing a summary page or a stated claim. A footnote on a paragraph also covers the list or table directly below it. A summary page needs none.
 - New pages go in a folder named after their kind.
 `

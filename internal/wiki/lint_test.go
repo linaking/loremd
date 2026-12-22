@@ -1,6 +1,7 @@
 package wiki_test
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -8,14 +9,15 @@ import (
 	"github.com/linaking/loremd/internal/wiki"
 )
 
+// lint gives the problems, then the known uncited claims, one per line.
 func lint(t *testing.T, w *wiki.Wiki) string {
 	t.Helper()
-	problems, err := w.Lint()
+	problems, known, err := w.Lint()
 	if err != nil {
 		t.Fatal(err)
 	}
 	var b strings.Builder
-	for _, p := range problems {
+	for _, p := range append(problems, known...) {
 		b.WriteString(p.String() + "\n")
 	}
 	return b.String()
@@ -129,5 +131,133 @@ entity/Payments.md:1: page name "Payments" clashes, ignoring case, with concept/
 		if again := lint(t, w); again != got {
 			t.Fatalf("lint isn't deterministic:\n%s\nthen:\n%s", got, again)
 		}
+	}
+}
+
+func TestLintCitationCoverage(t *testing.T) {
+	w := testWiki(t)
+	pages := map[string]string{
+		// A summary page's source covers it, but a footnote on it is still checked.
+		"summary/RFC 12.md": "---\nkind: summary\nproposed: false\n---\n\n# RFC 12\n\nProposes backoff.\n\n- Three retries\n\nBroken.[^9]\n",
+		"entity/Payments.md": `---
+kind: entity
+---
+
+# Payments [^1]
+
+Uncited under a cited heading.
+
+Regions:[^1]
+
+- us-east-1
+  - zone a
+- eu-west-1
+
+Zones:[^1]
+| Region | Zone |
+|---|---|
+| us-east-1 | a |
+
+Uncited intro:
+
+- uncited item
+
+| A | B |
+|---|---|
+| uncited row | x |
+
+- Retries:[^1]
+  - three times
+    - then gives up
+- uncited sibling
+
+Cited, but not directly above.[^1]
+
+
+- two blank lines away
+
+Cited.[^1]
+
+Uncited, in between.
+
+- below the uncited paragraph
+
+[^1]: [[RFC 12]]
+`,
+	}
+	for name, content := range pages {
+		put(t, filepath.Join(w.Root, name), content)
+	}
+	want := `entity/Payments.md:1: orphan page: no other page links to [[Payments]] and it has no parent
+entity/Payments.md:7: claim has no footnote
+entity/Payments.md:20: claim has no footnote
+entity/Payments.md:22: claim has no footnote
+entity/Payments.md:26: claim has no footnote
+entity/Payments.md:31: claim has no footnote
+entity/Payments.md:36: claim has no footnote
+entity/Payments.md:40: claim has no footnote
+entity/Payments.md:42: claim has no footnote
+summary/RFC 12.md:12: footnote [^9] has no definition
+`
+	if got := lint(t, w); got != want {
+		t.Errorf("lint:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestKnownUncitedClaims(t *testing.T) {
+	w := testWiki(t)
+	page := filepath.Join(w.Root, "Payments.md")
+	put(t, page, "---\nkind: overview\n---\n\nSame text.\n\nSame text.\n\nOther text.\n")
+	n, err := w.RecordUncited()
+	if err != nil || n != 3 {
+		t.Fatalf("RecordUncited: %d, %v; want 3 entries, one per claim", n, err)
+	}
+	file := filepath.Join(w.Root, wiki.UncitedFile)
+	recorded := get(t, file)
+	if _, err := w.RecordUncited(); err == nil || get(t, file) != recorded {
+		t.Fatalf("a second RecordUncited succeeded or changed the file: %v", err)
+	}
+	want := `Payments.md:1: orphan page: no other page links to [[Payments]] and it has no parent
+Payments.md:5: known uncited claim
+Payments.md:7: known uncited claim
+Payments.md:9: known uncited claim
+`
+	if got := lint(t, w); got != want {
+		t.Errorf("lint:\n%s\nwant:\n%s", got, want)
+	}
+
+	// Rewrapping isn't editing; a new copy of a recorded claim, or an edit, needs a citation.
+	put(t, page, "---\nkind: overview\n---\n\nSame\ntext.\n\nSame text.\n\nSame text.\n\nOther text, edited.\n")
+	want = `Payments.md:1: orphan page: no other page links to [[Payments]] and it has no parent
+Payments.md:10: claim has no footnote
+Payments.md:12: claim has no footnote
+Payments.md:5: known uncited claim
+Payments.md:8: known uncited claim
+`
+	if got := lint(t, w); got != want {
+		t.Errorf("lint:\n%s\nwant:\n%s", got, want)
+	}
+
+	// Prune keeps only what lint matched, and removes the file once it's empty.
+	put(t, page, "---\nkind: overview\n---\n\nSame text.\n\nOther text.[^1]\n\n[^1]: Stated by Ada <ada@example.com>, 2026-12-18\n")
+	_, known, err := w.Lint()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.PruneUncited(known); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(get(t, file), " Payments\n"); got != 1 {
+		t.Errorf("want 1 entry left, got %d:\n%s", got, get(t, file))
+	}
+	put(t, page, "---\nkind: overview\n---\n")
+	if _, known, err = w.Lint(); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.PruneUncited(known); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Errorf("want %s removed once empty, got %v", wiki.UncitedFile, err)
 	}
 }

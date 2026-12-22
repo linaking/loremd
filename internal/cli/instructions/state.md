@@ -22,6 +22,7 @@ If you can't tell what the claim is about, change nothing, run `loremd commit --
 ## Citation
 
 - End the paragraph, list item or table row with a footnote, and define it on the same page with the citation given above, copied exactly: `[^1]: Stated by Ada Lovelace <ada@example.com>, 2026-12-18`.
+- This holds inside a list or table too, even one whose items carry no footnotes: a footnote above them covers them, and it cites something else.
 - Add ` (uncertain)` at the end when the user hedges, with words such as "I think", "probably", "as far as I remember" or "not sure": `[^2]: Stated by Ada Lovelace <ada@example.com>, 2026-12-18 (uncertain)`. Leave the hedge out of the claim itself. When only one of several claims is hedged, mark only that one.
 - Never add a hedge the user didn't make.
 
