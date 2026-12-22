@@ -25,7 +25,7 @@ Or, with Go 1.27 or later:
 go install github.com/linaking/loremd@latest
 ```
 
-Check that `loremd --help` works. If the command isn't found, add `~/.local/bin` to your PATH (or `$(go env GOPATH)/bin`, after `go install`).
+Check that `loremd --version` prints the version you installed. If the command isn't found, add `~/.local/bin` to your PATH (or `$(go env GOPATH)/bin`, after `go install`).
 
 Then teach Claude Code to use it. Install the plugin from inside Claude Code:
 

@@ -5,10 +5,26 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"runtime/debug"
 
 	"github.com/linaking/loremd/internal/wiki"
 	"github.com/spf13/cobra"
 )
+
+// version is the release tag, stamped by the release workflow with -X.
+var version string
+
+// versionString is the stamped tag, else the module version Go recorded
+// (set by go install), else "dev".
+func versionString() string {
+	if version != "" {
+		return version
+	}
+	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
+		return bi.Main.Version
+	}
+	return "dev"
+}
 
 // NewRoot builds the loremd command tree.
 func NewRoot() *cobra.Command {
@@ -16,7 +32,9 @@ func NewRoot() *cobra.Command {
 		Use:          "loremd",
 		Short:        "An LLM-written wiki of your domain, where every claim cites its source",
 		SilenceUsage: true,
+		Version:      versionString(),
 	}
+	root.SetVersionTemplate("loremd {{.Version}}\n")
 	root.PersistentFlags().String("wiki", "", "wiki to act on, by name or path")
 	root.AddCommand(initCmd(), addCmd(), pullCmd(), ingestCmd(), queryCmd(), fileCmd(), stateCmd(), sourcesCmd(), connectorsCmd(), schemaCmd(), wikiCmd(), lintCmd(), commitCmd(), todoCmd(), skillCmd())
 	return root
