@@ -111,7 +111,13 @@ func (w *Wiki) rawDir(s *Source) (string, error) {
 // Pull runs the source's connector and applies what it returns: changed files
 // overwrite raw/<slug>/, files gone upstream are deleted, and the summary page
 // gets the new pull record and today's date. If the connector fails, nothing changes.
+// A source that needs an approval and has none fails with *UnapprovedError, unrun.
 func (w *Wiki) Pull(s *Source, c connector.Connector, today time.Time) error {
+	if ok, err := w.Approved(s); err != nil {
+		return err
+	} else if !ok {
+		return &UnapprovedError{s}
+	}
 	raw, err := w.rawDir(s)
 	if err != nil {
 		return err
