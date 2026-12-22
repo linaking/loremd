@@ -51,7 +51,7 @@ loremd add git https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f
 
 It asks whether the source describes a proposed change (no), shows the files it would pull, and asks you to confirm. `--once` pulls it a single time. To follow a source, pass an interval instead, such as `--every 4w`.
 
-For a folder in a repo, put `//` before its path: `https://github.com/<owner>/<repo>.git//docs`. Run `loremd connectors` to see the other source kinds.
+For a folder in a repo, put `//` before its path: `https://github.com/<owner>/<repo>.git//docs`. The path can be a glob with `**` and `{a,b}`, such as `//docs/{dev,operator}/**/*.md`, to pull only some files. Run `loremd connectors` to see the other source kinds.
 
 ## 4. Ingest it
 

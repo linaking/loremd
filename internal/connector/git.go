@@ -1,12 +1,16 @@
 package connector
 
 import (
+	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
@@ -14,17 +18,20 @@ import (
 
 // Git is the built-in git connector. Its target is a repo, optionally followed by
 // //<path> to a folder or file in it, as in go-getter: https://host/org/repo//docs.
+// The path may be a glob with * ? [..] ** and {a,b}: repo//docs/{dev,ops}/**/*.md.
 // It pulls the default branch's UTF-8 files; anything else is skipped.
-// Its pull record is the git hash of the target's tree, so changes elsewhere in
-// the repo don't count as changes to the source.
+// Its pull record is the git hash of the target's tree, or for a glob a hash of
+// the matched paths and blob hashes, so changes elsewhere in the repo don't count
+// as changes to the source.
 type Git struct{}
 
 type gitRecord struct {
-	Tree string `json:"tree"`
+	Tree  string `json:"tree,omitempty"`
+	Files string `json:"files,omitempty"`
 }
 
 func (Git) Describe() (Description, error) {
-	return Description{Protocol: Protocol, SourceKind: "git", Summary: "A folder or file in a git repo: <repo>[//<path>]"}, nil
+	return Description{Protocol: Protocol, SourceKind: "git", Summary: "A folder, file or glob in a git repo: <repo>[//<path>]"}, nil
 }
 
 func (Git) Preview(req Request) (Preview, error) {
@@ -44,7 +51,7 @@ func (Git) Pull(req Request) (Pull, error) {
 	}
 	defer os.RemoveAll(c.dir)
 	var last gitRecord
-	if json.Unmarshal(req.PullRecord, &last) == nil && last.Tree == c.tree {
+	if json.Unmarshal(req.PullRecord, &last) == nil && last == c.rec {
 		return Pull{PullRecord: req.PullRecord}, nil
 	}
 	base, files, err := c.files()
@@ -64,31 +71,111 @@ func (Git) Pull(req Request) (Pull, error) {
 			return Pull{}, err
 		}
 	}
-	rec, err := json.Marshal(gitRecord{Tree: c.tree})
+	rec, err := json.Marshal(c.rec)
 	return Pull{Complete: true, PullRecord: rec}, err
 }
 
 // splitTarget splits "<repo>//<path>" at the first // after any scheme's ://.
-func splitTarget(target string) (repo, path string, err error) {
+func splitTarget(target string) (repo, sub string, err error) {
 	start := 0
 	if i := strings.Index(target, "://"); i >= 0 {
 		start = i + 3
 	}
 	repo = target
 	if i := strings.Index(target[start:], "//"); i >= 0 {
-		repo, path = target[:start+i], strings.Trim(target[start+i+2:], "/")
+		repo, sub = target[:start+i], strings.Trim(target[start+i+2:], "/")
 	}
 	if repo == "" {
 		return "", "", fmt.Errorf("git target %q names no repo", target)
 	}
-	if path != "" && !filepath.IsLocal(path) {
+	if sub != "" && !filepath.IsLocal(sub) {
 		return "", "", fmt.Errorf("git target %q: the path must stay inside the repo", target)
 	}
-	return repo, path, nil
+	for _, p := range expandBraces(sub) {
+		if _, err := path.Match(p, ""); err != nil {
+			return "", "", fmt.Errorf("git target %q: bad glob", target)
+		}
+	}
+	return repo, sub, nil
+}
+
+// globPrefix is the leading folders of p that hold no glob syntax; a plain path is its own prefix.
+func globPrefix(p string) string {
+	segs := strings.Split(p, "/")
+	for i, s := range segs {
+		if strings.ContainsAny(s, "*?[{") {
+			return strings.Join(segs[:i], "/")
+		}
+	}
+	return p
+}
+
+// expandBraces expands {a,b} alternatives, nested ones too: "{x,y/{a,b}}" gives x, y/a, y/b.
+func expandBraces(s string) []string {
+	i := strings.IndexByte(s, '{')
+	if i < 0 {
+		return []string{s}
+	}
+	depth, start := 0, i+1
+	var alts []string
+	for j := i; j < len(s); j++ {
+		switch s[j] {
+		case '{':
+			depth++
+		case ',':
+			if depth == 1 {
+				alts, start = append(alts, s[start:j]), j+1
+			}
+		case '}':
+			if depth--; depth == 0 {
+				var out []string
+				for _, a := range append(alts, s[start:j]) {
+					out = append(out, expandBraces(s[:i]+a+s[j+1:])...)
+				}
+				return out
+			}
+		}
+	}
+	return []string{s} // an unclosed { is literal
+}
+
+// matchGlob reports whether the slash-separated name matches pattern, where **
+// as a whole segment matches any number of folders.
+func matchGlob(pattern, name string) bool {
+	for _, p := range expandBraces(pattern) {
+		if matchSegs(strings.Split(p, "/"), strings.Split(name, "/")) {
+			return true
+		}
+	}
+	return false
+}
+
+func matchSegs(pat, name []string) bool {
+	for len(pat) > 0 {
+		if pat[0] == "**" {
+			for i := 0; i <= len(name); i++ {
+				if matchSegs(pat[1:], name[i:]) {
+					return true
+				}
+			}
+			return false
+		}
+		if len(name) == 0 {
+			return false
+		}
+		if ok, _ := path.Match(pat[0], name[0]); !ok {
+			return false
+		}
+		pat, name = pat[1:], name[1:]
+	}
+	return len(name) == 0
 }
 
 type clone struct {
-	repo, path, dir, tree string
+	repo, path, dir string
+	// matched lists a glob target's files, relative to its prefix; nil for a plain path.
+	matched []string
+	rec     gitRecord
 }
 
 // cloneTarget makes a shallow clone without checking anything out, and finds
@@ -103,29 +190,70 @@ func cloneTarget(target string) (*clone, error) {
 		return nil, err
 	}
 	c := &clone{repo: repo, path: path, dir: dir}
+	prefix := globPrefix(path)
+	var tree string
 	if _, err = runGit("", "clone", "--quiet", "--depth", "1", "--filter=blob:none", "--no-checkout", "--", repo, dir); err == nil {
-		if c.tree, err = runGit(dir, "rev-parse", "--verify", "--quiet", "HEAD:"+path); err != nil {
-			err = fmt.Errorf("%s has no %q on its default branch", repo, path)
+		if tree, err = runGit(dir, "rev-parse", "--verify", "--quiet", "HEAD:"+prefix); err != nil {
+			err = fmt.Errorf("%s has no %q on its default branch", repo, prefix)
+		}
+	}
+	if err == nil {
+		c.rec.Tree = strings.TrimSpace(tree)
+		if prefix != path {
+			err = c.match(strings.TrimPrefix(strings.TrimPrefix(path, prefix), "/"))
 		}
 	}
 	if err != nil {
 		os.RemoveAll(dir)
 		return nil, err
 	}
-	c.tree = strings.TrimSpace(c.tree)
 	return c, nil
+}
+
+// match lists the files under the prefix's tree that match glob, without fetching
+// any blob, and sets the record to a hash of their paths and blob hashes.
+func (c *clone) match(glob string) error {
+	out, err := runGit(c.dir, "ls-tree", "-r", "-z", c.rec.Tree)
+	if err != nil {
+		return err
+	}
+	h := sha256.New()
+	for _, line := range strings.Split(out, "\x00") {
+		// <mode> SP <type> SP <hash> TAB <path>; symlinks and submodules are skipped.
+		meta, name, ok := strings.Cut(line, "\t")
+		if f := strings.Fields(meta); !ok || len(f) != 3 || f[1] != "blob" || f[0] == "120000" || !matchGlob(glob, name) {
+			continue
+		}
+		c.matched = append(c.matched, name)
+		fmt.Fprintf(h, "%s\t%s\n", meta, name)
+	}
+	if c.matched == nil {
+		return fmt.Errorf("%s has no files matching %q on its default branch", c.repo, c.path)
+	}
+	c.rec = gitRecord{Files: hex.EncodeToString(h.Sum(nil))}
+	return nil
 }
 
 // files checks out the target and lists its UTF-8 regular files, relative to base.
 func (c *clone) files() (base string, files []string, err error) {
-	pathspec := c.path
-	if pathspec == "" {
-		pathspec = "."
+	prefix := globPrefix(c.path)
+	args := []string{"checkout", "--quiet", "HEAD", "--", cmp.Or(c.path, ".")}
+	if c.matched != nil {
+		// Only the matched files are checked out, so the walk below finds just them.
+		specs := make([]string, len(c.matched))
+		for i, m := range c.matched {
+			specs[i] = ":(literal)" + path.Join(prefix, m)
+		}
+		list := filepath.Join(c.dir, ".git", "loremd-pathspecs")
+		if err := os.WriteFile(list, []byte(strings.Join(specs, "\x00")), 0o644); err != nil {
+			return "", nil, err
+		}
+		args = []string{"checkout", "--quiet", "HEAD", "--pathspec-from-file=" + list, "--pathspec-file-nul"}
 	}
-	if _, err := runGit(c.dir, "checkout", "--quiet", "HEAD", "--", pathspec); err != nil {
+	if _, err := runGit(c.dir, args...); err != nil {
 		return "", nil, err
 	}
-	root := filepath.Join(c.dir, filepath.FromSlash(c.path))
+	root := filepath.Join(c.dir, filepath.FromSlash(prefix))
 	info, err := os.Lstat(root)
 	if err != nil {
 		return "", nil, err
@@ -155,12 +283,12 @@ func (c *clone) files() (base string, files []string, err error) {
 	return base, files, err
 }
 
-// title is the repo's name followed by the path's parts: "payments docs adr".
+// title is the repo's name followed by the path's parts before any glob: "payments docs adr".
 func (c *clone) title() string {
 	name := strings.TrimSuffix(strings.TrimRight(c.repo, "/"), ".git")
 	parts := []string{name[strings.LastIndexAny(name, "/:")+1:]}
-	if c.path != "" {
-		parts = append(parts, strings.Split(c.path, "/")...)
+	if p := globPrefix(c.path); p != "" {
+		parts = append(parts, strings.Split(p, "/")...)
 	}
 	return strings.Join(parts, " ")
 }
