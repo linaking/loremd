@@ -127,12 +127,16 @@ _Avoid_: LLM lint, review
 ### Claims and evidence
 
 **Claim**:
-One statement a **page** makes about the domain. Every claim carries a **citation**.
+One statement a **page** makes about the domain: a paragraph, list item or table row. Every claim is covered by a **citation**, except a **known uncited claim**.
 _Avoid_: Fact, assertion
 
 **Citation**:
-The reference that ties a **claim** to its **summary page** or to the person behind a **stated claim**. It can be marked inferred or ambiguous when the claim isn't stated outright.
+The reference that ties a **claim** to its **summary page** or to the person behind a **stated claim**. It can be marked inferred or ambiguous when the claim isn't stated outright. A citation on a paragraph also covers the list or table directly below it, and one on a list item covers the items nested under it. A **summary page**'s own source covers the whole page.
 _Avoid_: Source (when the reference is meant), reference, footnote (when the concept is meant)
+
+**Known uncited claim** *(new)*:
+A **claim** without a **citation** that was in the wiki when its `uncited.txt` was recorded. Lint doesn't fail on it until its text changes.
+_Avoid_: Baseline, legacy claim
 
 **Stated claim** *(new)*:
 A **claim** whose source is a named person's word, with a date, optionally marked uncertain.

@@ -23,14 +23,18 @@ func lock(cmd *cobra.Command, w *wiki.Wiki, op string, force bool) error {
 	return w.Lock(op)
 }
 
-// commitLocked refuses raw sources changed without a pull, then lints the whole wiki and, if it passes, commits once with op
-// and title. The caller holds the lock. A failed lint leaves edits in place.
+// commitLocked refuses raw sources changed without a pull, then lints the whole wiki and, if it passes, drops
+// uncited.txt entries whose claim is cited or gone and commits once with op and title. The caller holds the lock. A failed lint leaves edits in place.
 func commitLocked(cmd *cobra.Command, w *wiki.Wiki, op, title string) error {
 	if err := w.CheckRaw(); err != nil {
 		return fmt.Errorf("nothing committed: %w", err)
 	}
-	if err := lintWiki(cmd.OutOrStdout(), w); err != nil {
+	known, err := lintWiki(cmd.OutOrStdout(), w)
+	if err != nil {
 		return fmt.Errorf("%w; nothing committed, edits left in place", err)
+	}
+	if err := w.PruneUncited(known); err != nil {
+		return err
 	}
 	changes, committed, err := w.Commit(op, title)
 	if err != nil {

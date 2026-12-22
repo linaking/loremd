@@ -2,7 +2,7 @@
 
 Run the health check: look for contradictions, stale claims and missing cross-references across the wiki's pages. Your final message is the report. Change nothing in the wiki.
 
-The deterministic checks have already run, and what they found is listed above. Don't look for uncited claims, broken links, orphan pages or missing parents yourself.
+The deterministic checks have already run, and what they found is listed above. Don't look for uncited claims, broken links, orphan pages or missing parents yourself. Claims listed in `uncited.txt` predate the citation rule and are allowed to stay uncited for now.
 
 ## Steps
 
@@ -29,5 +29,5 @@ A summary page reports what its source says, so a source that is out of date isn
 
 Only when the user asks for it after reading the report:
 
-1. Edit the pages. Keep every claim's citation, and never write a claim that no source supports. Record a contradiction the order above doesn't settle as a todo in a `## Conflicts` section of the page: `- [ ] Conflict: [[RFC 12]] says X; [[Payments architecture]] says Y`.
+1. Edit the pages. Keep every claim's citation, and never write a claim that no source supports. Editing a claim listed in `uncited.txt` makes it need a citation. Record a contradiction the order above doesn't settle as a todo in a `## Conflicts` section of the page: `- [ ] Conflict: [[RFC 12]] says X; [[Payments architecture]] says Y`.
 2. Run `loremd commit --wiki {{wiki}}`. If it reports problems, fix them and run it again.

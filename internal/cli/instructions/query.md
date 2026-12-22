@@ -10,7 +10,7 @@ Answer the question above from the wiki's pages. Your final message is the answe
 
 ## The answer
 
-- Write it the way a page is written, so it can be filed as one. Every paragraph, list item and table row that makes a claim ends with a footnote, defined at the end of the answer.
+- Write it the way a page is written, so it can be filed as one. Every paragraph, list item and table row that makes a claim ends with a footnote, defined at the end of the answer. A footnote on a paragraph may cover the list or table directly below it, and one on a list item the items nested under it, when every item comes from that one citation.
 - A footnote cites what the page itself cites for that claim. Copy its definition: `[^1]: [[RFC 12]], raw/rfc-12/rfc-12.md:90`, or `[^2]: Stated by Ada Lovelace <ada@example.com>, 2026-12-18`. Keep a qualifier such as `(uncertain)`. A footnote never cites a page that isn't a summary page.
 - After the claims, list every page the answer came from under a `## Pages` heading, one bare wikilink per item: `- [[Ledger]]`.
 - Put a claim that cites a proposed source in a `## Proposed` section, and never word it as if it exists.

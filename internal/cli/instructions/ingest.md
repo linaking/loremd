@@ -26,7 +26,9 @@ If you can't finish, run `loremd commit --abort --wiki {{wiki}}`. It leaves your
 
 ## Citations
 
-- Every paragraph, list item and table row that makes a claim ends with a footnote. This includes claims on a summary page, which cites itself.
+- Every paragraph, list item and table row that makes a claim ends with a footnote, except as follows.
+- A footnote on a paragraph also covers the list or table directly below it, with at most one blank line between. A footnote on a list item also covers the items nested under it. Use this only when the whole list or table comes from that citation: an item or row from anywhere else gets its own footnote. A footnote on a heading covers nothing.
+- A summary page needs no footnotes, because its source covers the whole page. So put only what its own source says there: claims from other sources, and stated claims, go on other pages.
 - Define the footnote on the same page. Name the summary page and, where you can, the raw file and line: `[^1]: [[RFC 12]], raw/rfc-12/rfc-12.md:90`. The line is the number in front of `| ` in the batch.
 - Add `(inferred)` when the source implies the claim without stating it, and `(ambiguous)` when it can be read more than one way: `[^2]: [[RFC 12]] (inferred)`.
 - Never write a claim that no source supports.

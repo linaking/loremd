@@ -411,6 +411,55 @@ func TestCommitRefusesWhenLintFailsAndLeavesEdits(t *testing.T) {
 	}
 }
 
+func TestKnownUncitedClaimsLetCommitThrough(t *testing.T) {
+	env(t)
+	dir := newWiki(t, "payments")
+	ledger := filepath.Join(dir, "Ledger.md")
+	write(t, filepath.Join(dir, "Entry.md"), "---\nkind: concept\nparent: \"[[Ledger]]\"\n---\n")
+	write(t, ledger, "---\nkind: overview\n---\n\nOld claim one.\n\nOld claim two.\n\n[[Ledger]]\n")
+	if _, err := run(t, "commit", "--wiki", dir); err == nil {
+		t.Fatal("committed uncited claims")
+	}
+	out := mustRun(t, "lint", "--wiki", dir, "--record-uncited")
+	if !strings.Contains(out, "Recorded 2 uncited claim(s)") || commitCount(t, dir) != "2" {
+		t.Fatalf("want the claims recorded and committed, got %s commits:\n%s", commitCount(t, dir), out)
+	}
+	file := filepath.Join(dir, "uncited.txt")
+	recorded := read(t, file)
+	if out, err := run(t, "lint", "--wiki", dir, "--record-uncited"); err == nil || read(t, file) != recorded || commitCount(t, dir) != "2" {
+		t.Fatalf("a second --record-uncited succeeded or changed the file:\n%s", out)
+	}
+	out = mustRun(t, "lint", "--wiki", dir)
+	if !strings.Contains(out, "2 known uncited claim(s) remain") {
+		t.Errorf("lint doesn't say how many remain:\n%s", out)
+	}
+	if out := mustRun(t, "lint", "--wiki", dir, "--uncited"); !strings.Contains(out, "Ledger.md:5: known uncited claim") {
+		t.Errorf("--uncited doesn't list them:\n%s", out)
+	}
+
+	// A new uncited claim fails commit; citing one recorded claim drops its entry.
+	write(t, ledger, "---\nkind: overview\n---\n\nOld claim one.\n\nOld claim two.[^1]\n\nNew claim.\n\n[[Ledger]]\n\n[^1]: Stated by Ada Lovelace <ada@example.com>, 2026-12-18\n")
+	if out, err := run(t, "commit", "--wiki", dir); err == nil || !strings.Contains(out, "Ledger.md:9: claim has no footnote") {
+		t.Fatalf("want the new claim refused, got %v:\n%s", err, out)
+	}
+	write(t, ledger, "---\nkind: overview\n---\n\nOld claim one.\n\nOld claim two.[^1]\n\n[[Ledger]]\n\n[^1]: Stated by Ada Lovelace <ada@example.com>, 2026-12-18\n")
+	mustRun(t, "commit", "--wiki", dir)
+	if got := strings.Count(read(t, file), " Ledger\n"); got != 1 || git(t, dir, "status", "--porcelain") != "" {
+		t.Errorf("want 1 entry left and a clean tree, got %d:\n%s", got, read(t, file))
+	}
+
+	// Editing the last recorded claim fails commit; deleting it removes the file.
+	write(t, ledger, "---\nkind: overview\n---\n\nOld claim one, edited.\n\n[[Ledger]]\n")
+	if out, err := run(t, "commit", "--wiki", dir); err == nil || !strings.Contains(out, "Ledger.md:5: claim has no footnote") {
+		t.Fatalf("want the edited claim refused, got %v:\n%s", err, out)
+	}
+	write(t, ledger, "---\nkind: overview\n---\n\n[[Ledger]]\n")
+	mustRun(t, "commit", "--wiki", dir)
+	if _, err := os.Stat(file); !os.IsNotExist(err) || git(t, dir, "status", "--porcelain") != "" {
+		t.Errorf("want uncited.txt gone and a clean tree: %v\n%s", err, git(t, dir, "status", "--porcelain"))
+	}
+}
+
 func TestMovingAPageToAnotherFolderBreaksNothing(t *testing.T) {
 	env(t)
 	dir := newWiki(t, "payments")
