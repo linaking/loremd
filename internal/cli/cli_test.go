@@ -267,7 +267,7 @@ func TestCommitHandEditsFromOutsideTheWiki(t *testing.T) {
 
 - [[idempotency]]: Retries are safe.
 
-## (no kind)
+## (no page kind)
 
 - [[Loose]]
 `
@@ -328,4 +328,60 @@ func TestCommitFailsFastOnAnotherHoldersLock(t *testing.T) {
 	if !strings.Contains(out, "grace@laptop") || commitCount(t, dir) != "2" {
 		t.Fatalf("--force didn't report the old holder and commit:\n%s", out)
 	}
+}
+
+func TestCommitAcceptsFrontmatterEdgeCases(t *testing.T) {
+	env(t)
+	dir := newWiki(t, "payments")
+	write(t, filepath.Join(dir, "NoNewline.md"), "---\nkind: concept\ndescription: Ends at the fence.\n---")
+	write(t, filepath.Join(dir, "Empty.md"), "---\n---\nBody.\n")
+	write(t, filepath.Join(dir, "notes", ".drafts", "Hidden.md"), "draft\n")
+
+	mustRun(t, "commit", "--wiki", dir)
+	index := read(t, filepath.Join(dir, "index.md"))
+	if !strings.Contains(index, "- [[NoNewline]]: Ends at the fence.") || !strings.Contains(index, "- [[Empty]]") {
+		t.Errorf("index.md:\n%s", index)
+	}
+	if log := read(t, filepath.Join(dir, "log.md")); strings.Contains(log, "Hidden") {
+		t.Errorf("log.md lists a page in a dot-folder the index skips:\n%s", log)
+	}
+}
+
+func TestInitRefusesAnExistingGitRepo(t *testing.T) {
+	env(t)
+	dir := t.TempDir()
+	git(t, dir, "init", "-q")
+	if _, err := run(t, "init", dir, "--name", "x"); err == nil {
+		t.Fatal("init inside an existing git repo succeeded")
+	}
+}
+
+func TestInitNeverOverwritesExistingFiles(t *testing.T) {
+	env(t)
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "schema.md"), "mine\n")
+	if _, err := run(t, "init", dir, "--name", "x"); err == nil {
+		t.Fatal("init over an existing schema.md succeeded")
+	}
+	if read(t, filepath.Join(dir, "schema.md")) != "mine\n" {
+		t.Fatal("init changed an existing schema.md")
+	}
+}
+
+func TestFailedInitCanBeRetried(t *testing.T) {
+	env(t)
+	dir := filepath.Join(t.TempDir(), "w")
+	// Make git refuse to guess an identity, so the first commit fails.
+	t.Setenv("GIT_AUTHOR_NAME", "")
+	t.Setenv("GIT_AUTHOR_EMAIL", "")
+	t.Setenv("GIT_COMMITTER_NAME", "")
+	t.Setenv("GIT_COMMITTER_EMAIL", "")
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "user.useConfigOnly")
+	t.Setenv("GIT_CONFIG_VALUE_0", "true")
+	if _, err := run(t, "init", dir, "--name", "w"); err == nil {
+		t.Fatal("init without a git identity succeeded")
+	}
+	env(t)
+	mustRun(t, "init", dir, "--name", "w")
 }

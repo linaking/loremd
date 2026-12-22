@@ -32,11 +32,11 @@ func (l *Lock) String() string {
 	return s
 }
 
-// ErrLocked means another holder has the lock. It's never taken over automatically:
+// LockedError means another holder has the lock. It's never taken over automatically:
 // process and host checks mean nothing across containers.
-type ErrLocked struct{ Lock *Lock }
+type LockedError struct{ Lock *Lock }
 
-func (e *ErrLocked) Error() string {
+func (e *LockedError) Error() string {
 	return fmt.Sprintf("the wiki is locked by %s; if that lock is stale, rerun with --force", e.Lock)
 }
 
@@ -51,14 +51,14 @@ func holder() string {
 	return fmt.Sprintf("%s@%s (pid %d)", name, host, os.Getpid())
 }
 
-// Lock takes the lock for op, failing fast with *ErrLocked if it's held.
+// Lock takes the lock for op, failing fast with *LockedError if it's held.
 func (w *Wiki) Lock(op string) error {
 	if err := os.MkdirAll(filepath.Dir(w.lockPath()), 0o755); err != nil {
 		return err
 	}
 	f, err := os.OpenFile(w.lockPath(), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if errors.Is(err, fs.ErrExist) {
-		return &ErrLocked{w.readLock()}
+		return &LockedError{w.readLock()}
 	}
 	if err != nil {
 		return err

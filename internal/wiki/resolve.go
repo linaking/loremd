@@ -35,8 +35,11 @@ func Resolve(flag string) (*Wiki, error) {
 	if uc.Default != "" {
 		return uc.Open(uc.Default)
 	}
-	return nil, errors.New("no wiki found: pass --wiki, set LOREMD_WIKI, run from inside a wiki, or set a default with `loremd wiki default`")
+	return nil, ErrNoWiki
 }
+
+// ErrNoWiki means no step of the resolution order found a wiki.
+var ErrNoWiki = errors.New("no wiki found: pass --wiki, set LOREMD_WIKI, run from inside a wiki, or set a default with `loremd wiki default`")
 
 // Open opens a wiki by name, or by path when no wiki has that name.
 func (c *UserConfig) Open(ref string) (*Wiki, error) {

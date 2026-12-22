@@ -1,7 +1,6 @@
 package wiki
 
 import (
-	"bytes"
 	"fmt"
 	"io/fs"
 	"os"
@@ -18,7 +17,7 @@ var specialFiles = []string{"index.md", "log.md", "schema.md"}
 
 type page struct {
 	Name        string
-	Kind        string `yaml:"kind"`
+	PageKind    string `yaml:"kind"`
 	Description string `yaml:"description"`
 }
 
@@ -27,8 +26,9 @@ func isPagePath(rel string) bool {
 	if !strings.HasSuffix(rel, ".md") || slices.Contains(specialFiles, rel) {
 		return false
 	}
-	first, _, _ := strings.Cut(rel, "/")
-	return first != "raw" && !strings.HasPrefix(first, ".")
+	dirs := strings.Split(rel, "/")
+	dirs = dirs[:len(dirs)-1]
+	return !(len(dirs) > 0 && dirs[0] == "raw") && !slices.ContainsFunc(dirs, func(d string) bool { return strings.HasPrefix(d, ".") })
 }
 
 func pageName(rel string) string {
@@ -70,16 +70,15 @@ func readFrontmatter(path string, into any) error {
 	if err != nil {
 		return err
 	}
-	b = bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n"))
-	rest, ok := bytes.CutPrefix(b, []byte("---\n"))
-	if !ok {
+	lines := strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n")
+	if lines[0] != "---" {
 		return nil
 	}
-	fm, _, ok := bytes.Cut(rest, []byte("\n---\n"))
-	if !ok {
+	end := slices.Index(lines[1:], "---")
+	if end < 0 {
 		return fmt.Errorf("frontmatter has no closing ---")
 	}
-	if err := yaml.Unmarshal(fm, into); err != nil {
+	if err := yaml.Unmarshal([]byte(strings.Join(lines[1:1+end], "\n")), into); err != nil {
 		return fmt.Errorf("frontmatter: %w", err)
 	}
 	return nil
@@ -92,17 +91,17 @@ func (w *Wiki) RebuildIndex() error {
 	if err != nil {
 		return err
 	}
-	byKind := map[string][]page{}
+	byPageKind := map[string][]page{}
 	for _, p := range pages {
-		byKind[p.Kind] = append(byKind[p.Kind], p)
+		byPageKind[p.PageKind] = append(byPageKind[p.PageKind], p)
 	}
-	// Schema kinds in schema order, then unknown kinds by name, then pages with no kind.
+	// Schema page kinds in schema order, then unknown ones by name, then pages with none.
 	var order []string
-	for _, k := range w.Config.Kinds {
+	for _, k := range w.Config.PageKinds {
 		order = append(order, k.Name)
 	}
 	var unknown []string
-	for k := range byKind {
+	for k := range byPageKind {
 		if k != "" && !slices.Contains(order, k) {
 			unknown = append(unknown, k)
 		}
@@ -113,19 +112,14 @@ func (w *Wiki) RebuildIndex() error {
 	var b strings.Builder
 	b.WriteString("# Index\n")
 	for _, kind := range order {
-		ps := byKind[kind]
+		ps := byPageKind[kind]
 		if len(ps) == 0 {
 			continue
 		}
-		slices.SortFunc(ps, func(a, b page) int {
-			if c := strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)); c != 0 {
-				return c
-			}
-			return strings.Compare(a.Name, b.Name)
-		})
+		slices.SortFunc(ps, func(a, b page) int { return compareNames(a.Name, b.Name) })
 		heading := kind
 		if heading == "" {
-			heading = "(no kind)"
+			heading = "(no page kind)"
 		}
 		fmt.Fprintf(&b, "\n## %s\n\n", heading)
 		for _, p := range ps {
@@ -145,10 +139,21 @@ type Change struct {
 	Name   string
 }
 
+// compareNames orders page names ignoring case, then exactly, so the order is total.
+func compareNames(a, b string) int {
+	if c := strings.Compare(strings.ToLower(a), strings.ToLower(b)); c != 0 {
+		return c
+	}
+	return strings.Compare(a, b)
+}
+
+// commitMessage is a git commit's subject: a log.md heading without its date.
+func commitMessage(op, title string) string { return op + " | " + title }
+
 // logEntry is one log.md entry in Karpathy's format: "## [2026-12-21] ingest | RFC 12".
 func logEntry(t time.Time, op, title string, changes []Change) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "\n## [%s] %s | %s\n", t.Format("2006-01-02"), op, title)
+	fmt.Fprintf(&b, "\n## [%s] %s\n", t.Format("2006-01-02"), commitMessage(op, title))
 	if len(changes) > 0 {
 		b.WriteString("\n")
 	}

@@ -1,6 +1,7 @@
 package wiki
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -34,12 +35,11 @@ func (w *Wiki) Commit(op, title string) ([]Change, bool, error) {
 		return nil, false, err
 	}
 	if _, err := w.git("add", "--all"); err == nil {
-		_, err = w.git("commit", "-q", "-m", op+" | "+title)
+		_, err = w.git("commit", "-q", "-m", commitMessage(op, title))
 	}
 	if err != nil {
 		// Undo the log entry so a retry doesn't append it twice.
-		os.WriteFile(logPath, oldLog, 0o644)
-		return nil, false, err
+		return nil, false, errors.Join(err, os.WriteFile(logPath, oldLog, 0o644))
 	}
 	return changes, true, nil
 }
@@ -64,6 +64,6 @@ func pageChanges(status string) []Change {
 		}
 		changes = append(changes, Change{Action: action, Name: pageName(path)})
 	}
-	slices.SortFunc(changes, func(a, b Change) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	slices.SortFunc(changes, func(a, b Change) int { return compareNames(a.Name, b.Name) })
 	return changes
 }

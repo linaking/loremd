@@ -47,6 +47,7 @@ func LoadUserConfig() (*UserConfig, error) {
 	return c, nil
 }
 
+// Save writes the user config.
 func (c *UserConfig) Save() error {
 	path, err := UserConfigPath()
 	if err != nil {

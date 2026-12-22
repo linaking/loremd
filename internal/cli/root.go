@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 
@@ -9,22 +10,35 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// NewRoot builds the loremd command tree.
 func NewRoot() *cobra.Command {
 	root := &cobra.Command{
-		Use:           "loremd",
-		Short:         "An LLM-written wiki of your domain, where every claim cites its source",
-		SilenceUsage:  true,
-		SilenceErrors: false,
+		Use:          "loremd",
+		Short:        "An LLM-written wiki of your domain, where every claim cites its source",
+		SilenceUsage: true,
 	}
 	root.PersistentFlags().String("wiki", "", "wiki to act on, by name or path")
 	root.AddCommand(initCmd(), schemaCmd(), wikiCmd(), commitCmd())
 	return root
 }
 
-// resolve finds the wiki a command acts on.
+// resolve finds the wiki a command acts on. At a terminal, when nothing
+// resolves, it offers a picker over the named wikis.
 func resolve(cmd *cobra.Command) (*wiki.Wiki, error) {
 	flag, _ := cmd.Flags().GetString("wiki")
-	return wiki.Resolve(flag)
+	w, err := wiki.Resolve(flag)
+	if !errors.Is(err, wiki.ErrNoWiki) || !interactive() {
+		return w, err
+	}
+	uc, ucErr := wiki.LoadUserConfig()
+	if ucErr != nil || len(uc.Wikis) == 0 {
+		return nil, err
+	}
+	name, err := pickWiki(uc, "Which wiki?")()
+	if err != nil {
+		return nil, err
+	}
+	return uc.Open(name)
 }
 
 func schemaCmd() *cobra.Command {
