@@ -133,8 +133,15 @@ func TestApprovalAtATerminal(t *testing.T) {
 		t.Error("an edited target ran")
 	}
 
-	// The same command in another wiki needs its own approval.
+	// So does a target changed with sources edit, until it's changed back.
 	write(t, page, approved)
+	mustRun(t, "sources", "edit", "Cmd", "--target", "echo again >> ran", "--wiki", dir)
+	if out := mustRun(t, "pull", "Cmd", "--wiki", dir); !strings.Contains(out, "Skipped Cmd") || read(t, ran) != "x\nx\n" {
+		t.Errorf("a target changed with sources edit ran unapproved:\n%s", out)
+	}
+	mustRun(t, "sources", "edit", "Cmd", "--target", command, "--wiki", dir)
+
+	// The same command in another wiki needs its own approval.
 	other := newWiki(t, "other")
 	mustRun(t, "add", "command", command, "--wiki", other, "--once", "--yes", "--name", "Cmd")
 	if read(t, ran) != "x\nx\n" {
