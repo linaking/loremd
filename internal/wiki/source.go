@@ -16,7 +16,7 @@ import (
 	"unicode"
 
 	"github.com/linaking/loremd/internal/connector"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 const dateFormat = "2006-01-02"

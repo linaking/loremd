@@ -13,3 +13,5 @@ The language is hard to change once the core exists, so we chose it for the two 
 
 - Contributors to the core need Go. Connector authors don't: connectors are separate executables in any language ([ADR 0001](0001-connectors-are-executables.md)).
 - Releases are per-platform binaries, plus `go install`.
+- The Charm libraries are v2, at the `charm.land` module paths: `charm.land/huh/v2`, `charm.land/bubbletea/v2`, `charm.land/lipgloss/v2`. A plain `go get github.com/charmbracelet/huh` still resolves to v1, whose bubbletea `init()` queries the terminal's background color (OSC 11) on every start and swallows keys typed at a terminal that doesn't answer. v2 doesn't query. Huh v2's spinner still blocks on `lipgloss.HasDarkBackground`, so handle that before adding one.
+- YAML is `go.yaml.in/yaml/v4`; `gopkg.in/yaml.v3` is archived.
