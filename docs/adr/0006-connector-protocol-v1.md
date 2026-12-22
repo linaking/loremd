@@ -17,3 +17,6 @@ We chose one `pull` message over separate "what changed?" and "fetch" calls beca
 - A connector that can't compute a delta returns the whole set with `complete: true`. Unchanged bytes then produce no git diff and nothing to ingest.
 - v1 content must be UTF-8 text. Converting a PDF or HTML is the connector's job.
 - A test-only fixture connector can exercise the whole agent loop with no MCP server.
+- Because nothing pending is stored, a multi-step fetch needs somewhere to keep what an earlier round found, such as the versions a search returned. A connector may put an opaque `state` next to its calls, and the agent hands it back with the results.
+- `preview` can't list files for a source only the agent can reach, so it answers with the first round of calls instead. `add` then registers the source without pulling it.
+- A connector reports a failure as `{"error": "..."}`. The CLI never shows its stderr or an answer it can't parse, since either could hold credentials.

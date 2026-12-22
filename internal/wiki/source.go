@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/linaking/loremd/internal/connector"
 	"go.yaml.in/yaml/v4"
@@ -112,7 +113,73 @@ func (w *Wiki) rawDir(s *Source) (string, error) {
 // overwrite raw/<slug>/, files gone upstream are deleted, and the summary page
 // gets the new pull record and today's date. If the connector fails, nothing changes.
 // A source that needs an approval and has none fails with *UnapprovedError, unrun.
+// If it answers with calls for the agent, nothing changes and the error is a *NeedsAgentError.
 func (w *Wiki) Pull(s *Source, c connector.Connector, today time.Time) error {
+	return w.Deliver(s, c, connector.Delivery{}, today)
+}
+
+// NeedsAgentError means a pull can't finish until the agent makes some calls.
+type NeedsAgentError struct{ Round connector.Round }
+
+func (e *NeedsAgentError) Error() string { return "the source needs the agent" }
+
+// Pending asks the connector what calls a source needs from the agent, changing
+// nothing. It returns nil when a pull needs none.
+func (w *Wiki) Pending(s *Source, c connector.Connector) (*connector.Round, error) {
+	if ok, err := w.Approved(s); err != nil {
+		return nil, err
+	} else if !ok {
+		return nil, &UnapprovedError{s}
+	}
+	tmp, err := os.MkdirTemp("", "loremd-pull-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmp)
+	_, err = ask(s, c, connector.Delivery{}, tmp)
+	var needs *NeedsAgentError
+	if errors.As(err, &needs) {
+		return &needs.Round, nil
+	}
+	return nil, err
+}
+
+// ask runs the source's connector, which writes files into dir, and checks its answer.
+func ask(s *Source, c connector.Connector, d connector.Delivery, dir string) (connector.Pull, error) {
+	res, err := c.Pull(connector.Request{
+		Protocol: connector.Protocol, Message: "pull",
+		Target: s.Target, PullRecord: json.RawMessage(s.PullRecord), Dir: dir, Delivery: d,
+	})
+	if err != nil {
+		return res, err
+	}
+	if len(res.Calls) > 0 {
+		return res, &NeedsAgentError{res.Round}
+	}
+	for _, d := range res.Deleted {
+		if !filepath.IsLocal(filepath.FromSlash(d)) {
+			return res, fmt.Errorf("connector asked to delete %q, outside the source's raw folder", d)
+		}
+	}
+	files, err := regularFiles(dir)
+	if err != nil {
+		return res, err
+	}
+	for _, f := range files {
+		b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(f)))
+		if err != nil {
+			return res, err
+		}
+		if !utf8.Valid(b) {
+			return res, fmt.Errorf("connector wrote %q, which isn't UTF-8 text", f)
+		}
+	}
+	return res, nil
+}
+
+// Deliver is Pull with the results of the calls the agent made. The connector may
+// answer with another round of calls, which is a *NeedsAgentError again.
+func (w *Wiki) Deliver(s *Source, c connector.Connector, d connector.Delivery, today time.Time) error {
 	if ok, err := w.Approved(s); err != nil {
 		return err
 	} else if !ok {
@@ -127,17 +194,9 @@ func (w *Wiki) Pull(s *Source, c connector.Connector, today time.Time) error {
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	res, err := c.Pull(connector.Request{
-		Protocol: connector.Protocol, Message: "pull",
-		Target: s.Target, PullRecord: json.RawMessage(s.PullRecord), Dir: tmp,
-	})
+	res, err := ask(s, c, d, tmp)
 	if err != nil {
 		return err
-	}
-	for _, d := range res.Deleted {
-		if !filepath.IsLocal(filepath.FromSlash(d)) {
-			return fmt.Errorf("connector asked to delete %q, outside the source's raw folder", d)
-		}
 	}
 	// Undo a half-applied pull, so a later commit of other sources doesn't take it.
 	if err := applyPull(raw, tmp, res); err != nil {
@@ -378,7 +437,9 @@ func (s *Source) Edit(interval, target string, proposed *bool) error {
 	}
 	if target != "" {
 		s.Target = target
-		kv = append(kv, field{"target", target})
+		// The record describes the old target, so a connector could take the new one for unchanged.
+		s.PullRecord = ""
+		kv = append(kv, field{"target", target}, field{"pull_record", ""})
 	}
 	if proposed != nil {
 		if s.Proposed && !*proposed {
