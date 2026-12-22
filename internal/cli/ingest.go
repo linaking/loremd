@@ -45,53 +45,19 @@ loremd commit. An open session holds the wiki's lock. loremd commit --abort aban
 			if command == "" {
 				return nil
 			}
-			return runIngest(cmd, w, command, doc.String())
+			if err := runSession(cmd, w, command, doc.String()); err != nil {
+				return err
+			}
+			items, _, err := w.NextBatch()
+			if len(items) > 0 {
+				fmt.Fprintln(cmd.OutOrStdout(), "More raw sources are pending. Run loremd ingest again for the next batch.")
+			}
+			return err
 		},
 	}
 	cmd.Flags().BoolVar(&print, "print", false, "print the batch and instructions for the calling agent, even with an agent command configured")
 	cmd.Flags().BoolVar(&force, "force", false, "remove another holder's lock first, printing whose it was")
 	return cmd
-}
-
-// runIngest has the agent work through the open session, then closes it. An agent that
-// may run commands has often closed it already, because the document tells it to.
-func runIngest(cmd *cobra.Command, w *wiki.Wiki, command, doc string) error {
-	session := w.Session()
-	head, changes, err := w.Snapshot()
-	if err != nil {
-		return errors.Join(err, w.Unlock())
-	}
-	runErr := runAgent(cmd, w, command, doc, cmd.OutOrStdout())
-	s := w.Session()
-	open := s != nil && s.String() == session.String()
-	if runErr != nil {
-		if !open {
-			return runErr
-		}
-		return errors.Join(runErr, errors.New("nothing committed: edits are left in place and the batch is still pending"), w.Unlock())
-	}
-	newHead, newChanges, err := w.Snapshot()
-	if err != nil {
-		return err
-	}
-	switch {
-	case open && newChanges == changes:
-		// Committing would record the batch as ingested, and lose it.
-		return errors.New("the agent changed nothing, so nothing is committed. Check that its command lets it edit the wiki. The session is still open: run loremd commit if the batch needs no changes, or loremd commit --abort to try again")
-	case open:
-		if err := closeSession(cmd, w, s); err != nil {
-			return err
-		}
-	case newHead == head:
-		return errors.New("the agent abandoned the session: nothing committed, and the batch is still pending")
-	default:
-		fmt.Fprintf(cmd.OutOrStdout(), "The agent committed its changes to %s\n", w.Root)
-	}
-	items, _, err := w.NextBatch()
-	if len(items) > 0 {
-		fmt.Fprintln(cmd.OutOrStdout(), "More raw sources are pending. Run loremd ingest again for the next batch.")
-	}
-	return err
 }
 
 // openIngest records the next batch in the lock and prints it. It returns false
@@ -112,7 +78,11 @@ func openIngest(out io.Writer, w *wiki.Wiki) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if err := w.OpenSession(batch); err != nil {
+	var names []string
+	for _, b := range batch {
+		names = append(names, b.Source)
+	}
+	if err := w.OpenSession(strings.Join(names, ", "), batch); err != nil {
 		return false, err
 	}
 	_, err = io.WriteString(out, doc)

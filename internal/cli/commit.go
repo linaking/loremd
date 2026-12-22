@@ -3,7 +3,6 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/linaking/loremd/internal/wiki"
 	"github.com/spf13/cobra"
@@ -48,17 +47,13 @@ func commitLocked(cmd *cobra.Command, w *wiki.Wiki, op, title string) error {
 	return nil
 }
 
-// closeSession commits an ingest session's edits, recording exactly its batch as
+// closeSession commits a session's edits, recording exactly an ingest's batch as
 // ingested, and releases the lock. If anything fails the session stays open.
 func closeSession(cmd *cobra.Command, w *wiki.Wiki, s *wiki.Lock) error {
-	var names []string
-	for _, b := range s.Batch {
-		names = append(names, b.Source)
-	}
 	// Mark before linting, so lint checks citations into the files just ingested.
 	undo, err := w.MarkIngested(s.Batch)
 	if err == nil {
-		err = commitLocked(cmd, w, s.Operation, strings.Join(names, ", "))
+		err = commitLocked(cmd, w, s.Operation, s.Title)
 	}
 	if err != nil {
 		return errors.Join(err, undo(), errors.New("the session is still open: fix this and run loremd commit again"))
@@ -75,15 +70,23 @@ func abortSession(cmd *cobra.Command, w *wiki.Wiki) error {
 	if err := w.Unlock(); err != nil {
 		return err
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "Abandoned the session held by %s. Edits are left in place, and its files are still pending.\n", s)
+	fmt.Fprintf(cmd.OutOrStdout(), "Abandoned the session held by %s. Edits are left in place%s.\n", s, stillPending(s))
 	return nil
+}
+
+// stillPending ends a message about a session that didn't commit.
+func stillPending(s *wiki.Lock) string {
+	if len(s.Batch) == 0 {
+		return ""
+	}
+	return ", and its batch is still pending"
 }
 
 func commitCmd() *cobra.Command {
 	var force, abort bool
 	cmd := &cobra.Command{
 		Use:   "commit",
-		Short: "Close an ingest session, or commit hand edits: lint, rebuild index.md, append to log.md, commit once",
+		Short: "Close a session, or commit hand edits: lint, rebuild index.md, append to log.md, commit once",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			w, err := resolve(cmd)

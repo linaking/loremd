@@ -2,6 +2,7 @@ package cli
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -21,6 +22,10 @@ var (
 	ingestDoc string
 	//go:embed instructions/query.md
 	queryDoc string
+	//go:embed instructions/state.md
+	stateDoc string
+	//go:embed instructions/lint.md
+	lintDoc string
 )
 
 const agentHelp = `
@@ -78,5 +83,39 @@ func runAgent(cmd *cobra.Command, w *wiki.Wiki, command, doc string, out io.Writ
 	if err := c.Run(); err != nil {
 		return fmt.Errorf("the agent command failed: %w", err)
 	}
+	return nil
+}
+
+// runSession has the agent work through the open session, then closes it. An agent that
+// may run commands has often closed it already, because the document tells it to.
+func runSession(cmd *cobra.Command, w *wiki.Wiki, command, doc string) error {
+	session := w.Session()
+	head, changes, err := w.Snapshot()
+	if err != nil {
+		return errors.Join(err, w.Unlock())
+	}
+	runErr := runAgent(cmd, w, command, doc, cmd.OutOrStdout())
+	s := w.Session()
+	open := s != nil && s.String() == session.String()
+	if runErr != nil {
+		if !open {
+			return runErr
+		}
+		return errors.Join(runErr, errors.New("nothing committed: edits are left in place"+stillPending(session)), w.Unlock())
+	}
+	newHead, newChanges, err := w.Snapshot()
+	if err != nil {
+		return err
+	}
+	switch {
+	case open && newChanges == changes:
+		// Committing would record an ingest's batch as ingested, and lose it.
+		return errors.New("the agent changed nothing, so nothing is committed. Check that its command lets it edit the wiki. The session is still open: run loremd commit if no page needs a change, or loremd commit --abort to try again")
+	case open:
+		return closeSession(cmd, w, s)
+	case newHead == head:
+		return errors.New("the agent abandoned the session: nothing committed" + stillPending(session))
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "The agent committed its changes to %s\n", w.Root)
 	return nil
 }
