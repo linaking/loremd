@@ -48,6 +48,7 @@ One deliberate difference: Karpathy keeps the schema in an agent instruction fil
    - The user can choose to file a good answer back into the wiki as a new page. It cites the pages the answer came from.
 3. **Add a source** by describing it. It can be a **followed source** (re-checked on an interval) or a **one-off source** (pulled once, refreshed only on request).
    - A source is as big as the user makes it: one document, a page tree or a folder.
+   - The user can list the source kinds available on their machine, built-in and from connectors. A connector that can't be used is listed with the reason.
    - Before anything is added, the user sees a preview of exactly what the source would pull, and confirms.
    - A source that runs a command or copies local files runs only after a person approves it at a terminal, once per machine. Neither a teammate's pushed change nor the agent can approve it.
    - Example followed source: a folder of docs in a git repo, checked every 4 weeks.
