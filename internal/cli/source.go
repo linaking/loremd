@@ -399,7 +399,7 @@ func approve(out io.Writer, w *wiki.Wiki, s *wiki.Source, c connector.Connector)
 	if err != nil {
 		return false, err
 	}
-	heading := fmt.Sprintf("%s is a %s source:", visible(s.Name), visible(s.SourceKind))
+	heading := fmt.Sprintf("Approval needed: %s is a %s source, and this machine hasn't approved it.", visible(s.Name), visible(s.SourceKind))
 	if width, ok := styled(out); ok {
 		// Hard-wrapped here, keeping spaces, so the box never drops a character.
 		box := boxStyle.Render(ansi.Hardwrap(visible(text), max(width-boxStyle.GetHorizontalFrameSize(), 1), true))
@@ -407,7 +407,7 @@ func approve(out io.Writer, w *wiki.Wiki, s *wiki.Source, c connector.Connector)
 	} else {
 		fmt.Fprintf(out, "\n%s\n\n  %s\n\n", heading, visible(text))
 	}
-	if ok, err := askConfirm("Run this on this machine?"); err != nil || !ok {
+	if ok, err := askConfirm("Approve this on this machine?"); err != nil || !ok {
 		return false, err
 	}
 	return true, w.Approve(s, time.Now())
