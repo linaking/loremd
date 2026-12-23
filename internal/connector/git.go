@@ -30,7 +30,10 @@ import (
 // Its pull record is the git hash of the target's tree, or for a glob a hash of
 // the matched paths and blob hashes, so changes elsewhere in the repo don't count
 // as changes to the source.
-type Git struct{}
+//
+// Preview of a remote repo keeps its clone, for a Pull of the same target to
+// take the same commit from. Close removes it.
+type Git struct{ kept *clone }
 
 type gitRecord struct {
 	Tree  string `json:"tree,omitempty"`
@@ -41,32 +44,48 @@ func (Git) Describe() (Description, error) {
 	return Description{Protocol: Protocol, SourceKind: "git", Summary: "A folder, file or glob in a git repo: <repo>[//<path>], where <repo> is a URL, or a local checkout as an absolute path or one starting with ~/"}, nil
 }
 
-func (Git) Preview(req Request) (Preview, error) {
+func (g *Git) Preview(req Request) (Preview, error) {
 	if co, err := parseCheckout(req.Target); err != nil {
 		return Preview{}, err
 	} else if co != nil {
 		return co.preview()
 	}
+	if err := g.Close(); err != nil {
+		return Preview{}, err
+	}
 	c, err := cloneTarget(req.Target)
 	if err != nil {
 		return Preview{}, err
 	}
-	defer os.RemoveAll(c.dir)
+	g.kept = c
 	_, files, err := c.files()
 	return Preview{Title: c.title(), Files: files}, err
 }
 
-func (Git) Pull(req Request) (Pull, error) {
+// Close removes the clone Preview kept.
+func (g *Git) Close() error {
+	if g.kept == nil {
+		return nil
+	}
+	dir := g.kept.dir
+	g.kept = nil
+	return os.RemoveAll(dir)
+}
+
+func (g *Git) Pull(req Request) (Pull, error) {
 	if co, err := parseCheckout(req.Target); err != nil {
 		return Pull{}, err
 	} else if co != nil {
 		return co.pull(req)
 	}
-	c, err := cloneTarget(req.Target)
-	if err != nil {
-		return Pull{}, err
+	c := g.kept
+	if c == nil || c.target != req.Target {
+		var err error
+		if c, err = cloneTarget(req.Target); err != nil {
+			return Pull{}, err
+		}
+		defer os.RemoveAll(c.dir)
 	}
-	defer os.RemoveAll(c.dir)
 	var last gitRecord
 	if json.Unmarshal(req.PullRecord, &last) == nil && last == c.rec {
 		return Pull{PullRecord: req.PullRecord}, nil
@@ -189,10 +208,15 @@ func matchSegs(pat, name []string) bool {
 }
 
 type clone struct {
-	repo, path, dir string
+	target, repo, path, dir string
 	// matched lists a glob target's files, relative to its prefix; nil for a plain path.
 	matched []string
-	rec     gitRecord
+	// blobs are the matched files' blob hashes.
+	blobs []string
+	rec   gitRecord
+	// base and found are files' answer, once the target is checked out.
+	base  string
+	found []string
 }
 
 // cloneTarget makes a shallow clone without checking anything out, and finds
@@ -206,7 +230,7 @@ func cloneTarget(target string) (*clone, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &clone{repo: repo, path: path, dir: dir}
+	c := &clone{target: target, repo: repo, path: path, dir: dir}
 	prefix := globPrefix(path)
 	var tree string
 	// Clone from the empty dir, so no folder where loremd runs can pass for a remote repo.
@@ -243,6 +267,7 @@ func (c *clone) match(glob string) error {
 			continue
 		}
 		c.matched = append(c.matched, name)
+		c.blobs = append(c.blobs, strings.Fields(meta)[2])
 		fmt.Fprintf(h, "%s\t%s\n", meta, name)
 	}
 	if c.matched == nil {
@@ -252,8 +277,39 @@ func (c *clone) match(glob string) error {
 	return nil
 }
 
+// fetch gets the target's blobs in one request, so that checkout doesn't fetch
+// them one at a time.
+func (c *clone) fetch() error {
+	blobs := c.blobs
+	if c.matched == nil {
+		out, err := runGit(c.dir, "ls-tree", "-r", "-z", "HEAD", "--", cmp.Or(c.path, "."))
+		if err != nil {
+			return err
+		}
+		for _, line := range strings.Split(out, "\x00") {
+			meta, _, _ := strings.Cut(line, "\t")
+			if f := strings.Fields(meta); len(f) == 3 && f[1] == "blob" {
+				blobs = append(blobs, f[2])
+			}
+		}
+	}
+	if len(blobs) == 0 {
+		return nil // fetch with no IDs would fetch the branches
+	}
+	// An error is only logged: checkout still fetches whatever is missing.
+	_, _ = runGitInput(c.dir, strings.Join(blobs, "\n"), "-c", "fetch.negotiationAlgorithm=noop", "fetch",
+		"--no-tags", "--no-write-fetch-head", "--recurse-submodules=no", "--filter=blob:none", "--stdin", "origin")
+	return nil
+}
+
 // files checks out the target and lists its UTF-8 regular files, relative to base.
 func (c *clone) files() (base string, files []string, err error) {
+	if c.base != "" {
+		return c.base, c.found, nil
+	}
+	if err := c.fetch(); err != nil {
+		return "", nil, err
+	}
 	prefix := globPrefix(c.path)
 	args := []string{"checkout", "--quiet", "HEAD", "--", cmp.Or(c.path, ".")}
 	if c.matched != nil {
@@ -298,6 +354,9 @@ func (c *clone) files() (base string, files []string, err error) {
 		files = append(files, filepath.ToSlash(rel))
 		return err
 	})
+	if err == nil {
+		c.base, c.found = base, files
+	}
 	return base, files, err
 }
 

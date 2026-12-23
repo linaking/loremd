@@ -58,6 +58,9 @@ func addCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if held, ok := c.(io.Closer); ok {
+				defer func() { err = errors.Join(err, held.Close()) }()
+			}
 			if len(args) < 2 {
 				return missing("the target")
 			}

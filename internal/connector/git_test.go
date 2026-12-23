@@ -56,7 +56,9 @@ func TestMatchGlob(t *testing.T) {
 	}
 }
 
-func TestPullGlobTarget(t *testing.T) {
+// testRepo is a new repo that serves partial clones, and a function committing files to it.
+func testRepo(t *testing.T) (string, func(map[string]string)) {
+	t.Helper()
 	repo := t.TempDir()
 	gitT := func(args ...string) {
 		t.Helper()
@@ -65,7 +67,9 @@ func TestPullGlobTarget(t *testing.T) {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
-	commit := func(files map[string]string) {
+	gitT("init", "-q")
+	gitT("config", "uploadpack.allowFilter", "true")
+	return repo, func(files map[string]string) {
 		t.Helper()
 		for name, content := range files {
 			p := filepath.Join(repo, name)
@@ -75,7 +79,85 @@ func TestPullGlobTarget(t *testing.T) {
 		gitT("add", "--all")
 		gitT("commit", "-q", "-m", "change")
 	}
-	gitT("init", "-q")
+}
+
+func TestPreviewAndPullCloneAndFetchOnce(t *testing.T) {
+	repo, commit := testRepo(t)
+	// b and c are the same blob.
+	commit(map[string]string{"docs/a.md": "a\n", "docs/b.md": "b\n", "docs/x/c.md": "b\n", "out.md": "out\n"})
+	for _, tc := range []struct {
+		path          string
+		files, absent int
+	}{{"//docs/**/*.md", 3, 1}, {"//docs", 3, 1}, {"//docs/a.md", 1, 2}, {"", 4, 0}} {
+		trace := filepath.Join(t.TempDir(), "trace")
+		t.Setenv("GIT_TRACE", trace)
+		g := &Git{}
+		target := "file://" + repo + tc.path
+		p, err := g.Preview(Request{Target: target})
+		if err != nil || len(p.Files) != tc.files {
+			t.Fatalf("%q: preview %q %v", tc.path, p.Files, err)
+		}
+		dir := g.kept.dir
+		if res, err := g.Pull(Request{Target: target, Dir: t.TempDir()}); err != nil || !res.Complete {
+			t.Fatalf("%q: pull %v", tc.path, err)
+		}
+		log, err := os.ReadFile(trace)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, cmd := range []string{"clone", "fetch"} {
+			if n := strings.Count(string(log), "built-in: git "+cmd+" "); n != 1 {
+				t.Errorf("%q: %d runs of git %s", tc.path, n, cmd)
+			}
+		}
+		t.Setenv("GIT_TRACE", "0")
+		out, err := runGit(dir, "rev-list", "--objects", "--all", "--missing=print")
+		if n := strings.Count(out, "?"); err != nil || n != tc.absent {
+			t.Errorf("%q: %d blobs not fetched, want %d (%v)", tc.path, n, tc.absent, err)
+		}
+		if err := g.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(dir); !os.IsNotExist(err) {
+			t.Errorf("%q: clone left behind: %v", tc.path, err)
+		}
+	}
+}
+
+func TestPullTakesThePreviewedCommit(t *testing.T) {
+	repo, commit := testRepo(t)
+	commit(map[string]string{"a.md": "old\n"})
+	g := &Git{}
+	defer g.Close()
+	if _, err := g.Preview(Request{Target: "file://" + repo}); err != nil {
+		t.Fatal(err)
+	}
+	commit(map[string]string{"a.md": "new\n"})
+	dir := t.TempDir()
+	if _, err := g.Pull(Request{Target: "file://" + repo, Dir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "a.md")); string(b) != "old\n" {
+		t.Errorf("pulled %q %v", b, err)
+	}
+}
+
+// A server that ignores the filter gives a full clone.
+func TestPreviewWithoutFiltering(t *testing.T) {
+	repo, commit := testRepo(t)
+	commit(map[string]string{"docs/a.md": "a\n"})
+	if _, err := runGit(repo, "config", "uploadpack.allowFilter", "false"); err != nil {
+		t.Fatal(err)
+	}
+	g := &Git{}
+	defer g.Close()
+	if p, err := g.Preview(Request{Target: "file://" + repo + "//docs"}); err != nil || len(p.Files) != 1 {
+		t.Errorf("preview %q %v", p.Files, err)
+	}
+}
+
+func TestPullGlobTarget(t *testing.T) {
+	repo, commit := testRepo(t)
 	commit(map[string]string{
 		"site/docs/dev/a.md":        "a\n",
 		"site/docs/operator/x/b.md": "b\n",
@@ -85,7 +167,7 @@ func TestPullGlobTarget(t *testing.T) {
 	pull := func(rec json.RawMessage) (Pull, []string) {
 		t.Helper()
 		dir := t.TempDir()
-		p, err := Git{}.Pull(Request{Target: "file://" + repo + "//site/docs/{dev,operator}/**/*.md", Dir: dir, PullRecord: rec})
+		p, err := (&Git{}).Pull(Request{Target: "file://" + repo + "//site/docs/{dev,operator}/**/*.md", Dir: dir, PullRecord: rec})
 		if err != nil {
 			t.Fatal(err)
 		}
