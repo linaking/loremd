@@ -71,7 +71,9 @@ To add a todo, move pages, or change the schema, run `loremd schema`, edit the w
 
 ## Sources only you can reach
 
-Some sources are read through an MCP server, which loremd can't call. `loremd pull` counts them as "needs the agent". For those:
+Some sources are read through an MCP server, which loremd can't call. `loremd pull` counts them as "needs the agent".
+
+If a skill covers the source's kind, such as one shipped with its connector, load it first and follow it. It may deliver the results for you, so you never handle them. Otherwise:
 
 1. Run `loremd pull --pending`. It prints JSON, one entry per source:
    `[{"source": "...", "calls": [{"tool": "...", "arguments": {...}}], "state": ...}]`
