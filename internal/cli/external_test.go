@@ -263,8 +263,8 @@ func TestDeliverRefusesBadResults(t *testing.T) {
 			t.Errorf("%q was accepted:\n%s", stdin, out)
 		}
 	}
-	if _, err := runIn(t, "{}", "pull", "--deliver", "--wiki", dir); err == nil {
-		t.Error("--deliver without a source was accepted")
+	if out, err := runIn(t, "{}", "pull", "--deliver", "--wiki", dir); err == nil || !strings.Contains(out, "missing the source") {
+		t.Errorf("--deliver without a source: want a missing error, got %v:\n%s", err, out)
 	}
 	if _, err := run(t, "pull", "--deliver", "--pending", "sum-q", "--wiki", dir); err == nil {
 		t.Error("--deliver with --pending was accepted")

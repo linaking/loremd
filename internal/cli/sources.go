@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"text/tabwriter"
 
 	"github.com/linaking/loremd/internal/wiki"
@@ -56,7 +57,12 @@ func pickSource(w *wiki.Wiki, args []string) (*wiki.Source, error) {
 	for i, s := range srcs {
 		names[i] = s.Name
 	}
-	name, err := arg(args, 0, "the source", func() (string, error) { return askSelect("Which source?", names) })
+	name, err := arg(args, 0, "the source", func() (string, error) {
+		if len(names) == 0 {
+			return "", errors.New("no sources yet")
+		}
+		return askSelect("Which source?", names)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -84,7 +90,8 @@ func sourcesEditCmd() *cobra.Command {
 			if once {
 				every = "once"
 			}
-			if every == "" && target == "" && mark == nil {
+			unchanged := every == "" && target == "" && mark == nil
+			if unchanged && !interactive() {
 				return missing("--every, --once, --target, --proposed or --shipped")
 			}
 			w, err := resolve(cmd)
@@ -99,6 +106,11 @@ func sourcesEditCmd() *cobra.Command {
 			s, err := pickSource(w, args)
 			if err != nil {
 				return err
+			}
+			if unchanged {
+				if mark, err = askEdit(s, &every, &target); err != nil {
+					return err
+				}
 			}
 			if err := s.Edit(every, target, mark); err != nil {
 				return err
@@ -120,6 +132,39 @@ func sourcesEditCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&shipped, "shipped", false, "mark the source shipped: what it describes exists now, so every file is ingested again")
 	cmd.Flags().BoolVar(&force, "force", false, "remove another holder's lock first, printing whose it was")
 	return cmd
+}
+
+// askEdit asks what to change about s and its new value. It fills in every or target,
+// or returns the new proposed mark.
+func askEdit(s *wiki.Source, every, target *string) (*bool, error) {
+	const interval, newTarget = "How often it's pulled", "Its target"
+	mark := "Mark it proposed"
+	if s.Proposed {
+		mark = "Mark it shipped, so every file is ingested again"
+	}
+	var change string
+	unless := func(c string) func() bool { return func() bool { return change != c } }
+	e, t := s.Interval, s.Target
+	if err := ask(
+		question{field: picker("What do you want to change?", []string{interval, newTarget, mark}, &change)},
+		question{intervalInput(&e), unless(interval)},
+		question{input("Target", &t), unless(newTarget)},
+	); err != nil {
+		return nil, err
+	}
+	switch change {
+	case interval:
+		*every = e
+	case newTarget:
+		if t = strings.TrimSpace(t); t == "" {
+			return nil, errors.New("the target is empty")
+		}
+		*target = t
+	default:
+		proposed := !s.Proposed
+		return &proposed, nil
+	}
+	return nil, nil
 }
 
 func sourcesRemoveCmd() *cobra.Command {

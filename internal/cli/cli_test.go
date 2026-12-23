@@ -558,6 +558,9 @@ func TestTodoDoneMarksAndCommits(t *testing.T) {
 			t.Errorf("todo done %s: want an error, got:\n%s", arg, out)
 		}
 	}
+	if out, err := run(t, "todo", "done", "--wiki", dir); err == nil || !strings.Contains(out, "missing the todo") {
+		t.Errorf("todo done without a todo: want a missing error, got %v:\n%s", err, out)
+	}
 	if commitCount(t, dir) != "4" {
 		t.Errorf("a refused todo done committed: %s commits", commitCount(t, dir))
 	}

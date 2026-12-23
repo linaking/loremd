@@ -230,6 +230,70 @@ func TestTodoPickerMarksDone(t *testing.T) {
 	}
 }
 
+func TestTodoDonePromptsForTheTodo(t *testing.T) {
+	env(t)
+	dir := todoWiki(t)
+
+	_, answer, wait := startCLI(t, "todo", "done", "--wiki", dir)
+	answer("Mark todos done", "x\r")
+	wait()
+	if out := mustRun(t, "todo", "--wiki", dir); strings.Contains(out, "ent-Ledger.md:7") || !strings.Contains(out, "ent-Payments.md:9") {
+		t.Errorf("todo after the picker:\n%s", out)
+	}
+}
+
+// TestSourcesEditPromptsForTheChange changes each thing in turn, once through plain-text prompts.
+func TestSourcesEditPromptsForTheChange(t *testing.T) {
+	env(t)
+	dir := newWiki(t, "w")
+	up := upstream(t, "payments", map[string]string{"a.md": "a\n"})
+	_, answer, wait := startCLI(t, "sources", "edit", "--wiki", dir)
+	answer("no sources yet", "")
+	mustRun(t, "add", "git", remote(up), "--wiki", dir, "--once", "--proposed", "--yes", "--name", "RFC")
+	page := filepath.Join(dir, "summary", "sum-RFC.md")
+	check := func(want string) {
+		t.Helper()
+		wait()
+		if got := read(t, page); !strings.Contains(got, want) {
+			t.Errorf("edited page missing %q:\n%s", want, got)
+		}
+		if s := git(t, dir, "status", "--porcelain"); s != "" {
+			t.Errorf("edit didn't commit:\n%s", s)
+		}
+	}
+
+	_, answer, wait = startCLI(t, "sources", "edit", "--wiki", dir)
+	answer("Which source?", "\r")
+	answer("What do you want to change?", "\r")
+	answer("Pull again every", "\x154w\r")
+	check("interval: 4w\n")
+
+	_, answer, wait = startCLI(t, "sources", "edit", "sum-RFC", "--wiki", dir)
+	answer("What do you want to change?", down+"\r")
+	answer("Target", "//a.md\r") // added to the current target
+	check("target: " + remote(up) + "//a.md\n")
+
+	t.Setenv("ACCESSIBLE", "1")
+	_, answer, wait = startCLI(t, "sources", "edit", "sum-RFC", "--wiki", dir)
+	answer("Mark it shipped", "")
+	answer("Enter a number between", "3\n")
+	check("proposed: false\n")
+}
+
+// TestDeliverPromptsForTheSource pastes the results after picking the source.
+func TestDeliverPromptsForTheSource(t *testing.T) {
+	env(t)
+	installFixture(t)
+	dir := newWiki(t, "w")
+	mustRun(t, "add", "fixture", "q", "--wiki", dir, "--once", "--yes")
+
+	_, answer, wait := startCLI(t, "pull", "--deliver", "--wiki", dir)
+	answer("Which source?", "\r")
+	answer("Paste the results", `{"results":[{"tool":"mcp__docs__search","arguments":{"query":"q"},"result":[{"id":"doc","version":1}]}]}`+"\n\x04")
+	answer("mcp__docs__read", "") // the next round of calls
+	wait()
+}
+
 func TestTodoMarksSeveralDoneInOneCommit(t *testing.T) {
 	env(t)
 	dir := todoWiki(t)
