@@ -49,27 +49,36 @@ func (w *Wiki) Todos() ([]Todo, error) {
 	return todos, nil
 }
 
-// Done marks the open todo at line of page done, changing `- [ ]` to `- [x]`.
-// page is the wiki-relative path Todos prints, or the page's name.
-func (w *Wiki) Done(page string, line int) (Todo, error) {
+// Done marks open todos done, changing `- [ ]` to `- [x]`, or changes nothing if one
+// of them isn't open. Only Path and Line of at are read. Path is the wiki-relative
+// path Todos gives, or the page's name.
+func (w *Wiki) Done(at ...Todo) ([]Todo, error) {
 	todos, err := w.Todos()
 	if err != nil {
-		return Todo{}, err
+		return nil, err
 	}
-	i := slices.IndexFunc(todos, func(t Todo) bool {
-		return t.Line == line && (t.Path == filepath.ToSlash(page) || strings.EqualFold(pageName(t.Path), page))
-	})
-	if i < 0 {
-		return Todo{}, fmt.Errorf("no open todo at %s:%d; run loremd todo to list them", page, line)
+	var found []Todo
+	for _, a := range at {
+		i := slices.IndexFunc(todos, func(t Todo) bool {
+			return t.Line == a.Line && (t.Path == filepath.ToSlash(a.Path) || strings.EqualFold(pageName(t.Path), a.Path))
+		})
+		if i < 0 {
+			return nil, fmt.Errorf("no open todo at %s:%d; run loremd todo to list them", a.Path, a.Line)
+		}
+		found = append(found, todos[i])
 	}
-	t := todos[i]
-	path := filepath.Join(w.Root, filepath.FromSlash(t.Path))
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return Todo{}, err
+	for _, t := range found {
+		path := filepath.Join(w.Root, filepath.FromSlash(t.Path))
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		lines := strings.Split(string(b), "\n")
+		// The list marker comes before the checkbox, so the first "[ ]" is the checkbox.
+		lines[t.Line-1] = strings.Replace(lines[t.Line-1], "[ ]", "[x]", 1)
+		if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
+			return nil, err
+		}
 	}
-	lines := strings.Split(string(b), "\n")
-	// The list marker comes before the checkbox, so the first "[ ]" is the checkbox.
-	lines[line-1] = strings.Replace(lines[line-1], "[ ]", "[x]", 1)
-	return t, os.WriteFile(path, []byte(strings.Join(lines, "\n")), 0o644)
+	return found, nil
 }

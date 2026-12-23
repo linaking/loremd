@@ -3,7 +3,6 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -12,23 +11,27 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// markDone marks a todo done and commits it the way loremd commit does.
-func markDone(cmd *cobra.Command, w *wiki.Wiki, page string, line int) (err error) {
+// markDone marks todos done and commits them once, the way loremd commit does.
+func markDone(cmd *cobra.Command, w *wiki.Wiki, at ...wiki.Todo) (err error) {
 	if err := w.Lock("todo"); err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, w.Unlock()) }()
-	t, err := w.Done(page, line)
+	done, err := w.Done(at...)
 	if err != nil {
 		return err
 	}
-	return commitLocked(cmd, w, "todo", "done: "+t.Text)
+	texts := make([]string, len(done))
+	for i, t := range done {
+		texts[i] = t.Text
+	}
+	return commitLocked(cmd, w, "todo", "done: "+strings.Join(texts, "; "))
 }
 
 func todoCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "todo",
-		Short: "List open todos across the wiki; at a terminal, pick one to mark done",
+		Short: "List open todos across the wiki; at a terminal, pick any to mark done",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			w, err := resolve(cmd)
@@ -51,15 +54,22 @@ func todoCmd() *cobra.Command {
 				fmt.Fprintln(cmd.OutOrStdout(), strings.Join(labels, "\n"))
 				return nil
 			}
-			picked, err := askSelect("Mark a todo done (Ctrl+C to leave them all open)", labels)
+			picked, err := askMultiSelect("Mark todos done (Ctrl+C to leave them all open)", labels)
 			if errors.Is(err, huh.ErrUserAborted) {
 				return nil
 			}
 			if err != nil {
 				return err
 			}
-			t := todos[slices.Index(labels, picked)]
-			return markDone(cmd, w, t.Path, t.Line)
+			if len(picked) == 0 {
+				fmt.Fprintln(cmd.OutOrStdout(), "No todos picked, so none are marked done.")
+				return nil
+			}
+			at := make([]wiki.Todo, len(picked))
+			for i, p := range picked {
+				at[i] = todos[p]
+			}
+			return markDone(cmd, w, at...)
 		},
 	}
 	cmd.AddCommand(&cobra.Command{
@@ -76,7 +86,7 @@ func todoCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return markDone(cmd, w, args[0][:i], line)
+			return markDone(cmd, w, wiki.Todo{Path: args[0][:i], Line: line})
 		},
 	})
 	return cmd

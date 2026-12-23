@@ -4,6 +4,7 @@ package cli_test
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -157,20 +158,170 @@ func TestTakenNamePromptsForAnother(t *testing.T) {
 	}
 }
 
-// TestTodoPickerMarksDone picks the second todo at a terminal.
+const (
+	down     = "\x1b[B"
+	shiftTab = "\x1b[Z"
+)
+
+// TestAddGoesBack picks the wrong source kind, goes back from the target to change it,
+// then goes back from the last question to change the interval.
+func TestAddGoesBack(t *testing.T) {
+	env(t)
+	dir := newWiki(t, "w")
+	up := upstream(t, "payments", map[string]string{"README.md": "hello\n"})
+
+	screen, answer, wait := startCLI(t, "add", "--wiki", dir, "--yes")
+	answer("Source kind", down+"\r")
+	answer("A shell command", shiftTab)
+	answer("Source kind", "\x1b[A\r") // up, back to git
+	answer("A folder, file or glob in a git repo", remote(up)+"\r")
+	answer("Pull again every", "\x15soon\r")
+	answer(`isn't "once"`, "\x154w\r") // a wrong interval is asked for again
+	answer("proposed change", shiftTab)
+	answer("Pull again every", "\x152w\r")
+	answer("proposed change", "\r")
+	wait()
+
+	if out := mustRun(t, "sources", "--wiki", dir); !strings.Contains(out, " git ") || !strings.Contains(out, " 2w ") {
+		t.Errorf("sources:\n%s\noutput:\n%q", out, screen())
+	}
+}
+
+// TestAddDropsTheBranchOfAnEarlierTarget types a branch for a checkout, then goes back
+// and changes the target to a URL, which has no branch to track.
+func TestAddDropsTheBranchOfAnEarlierTarget(t *testing.T) {
+	env(t)
+	dir := newWiki(t, "w")
+	up := upstream(t, "payments", map[string]string{"README.md": "hello\n"})
+
+	screen, answer, wait := startCLI(t, "add", "git", "--wiki", dir, "--proposed=false", "--yes")
+	answer("Target", up+"\r")
+	answer("Branch of its origin", "dev\r")
+	answer("Pull again every", shiftTab)
+	answer("Branch of its origin", shiftTab)
+	answer("Target", "\x15"+remote(up)+"\r")
+	answer("Pull again every", "\r")
+	wait()
+
+	if out := mustRun(t, "sources", "--wiki", dir); !strings.Contains(out, remote(up)+" ") {
+		t.Errorf("sources:\n%s\noutput:\n%q", out, screen())
+	}
+}
+
+// TestTodoPickerMarksDone picks the second todo, then nothing, then both at a terminal.
 func TestTodoPickerMarksDone(t *testing.T) {
 	env(t)
 	dir := todoWiki(t)
 
 	_, answer, wait := startCLI(t, "todo", "--wiki", dir)
-	answer("Mark a todo done", "\x1b[B\r") // down arrow, then Enter
+	answer("Mark todos done", down+"x\r")
 	wait()
-
-	if page := read(t, filepath.Join(dir, "entity", "ent-Payments.md")); !strings.Contains(page, "- [x] Conflict:") {
-		t.Errorf("second todo not marked done:\n%s", page)
-	}
 	if out := mustRun(t, "todo", "--wiki", dir); out != "entity/ent-Ledger.md:7: Pull the docs for settlement\n" {
 		t.Errorf("todo after the picker:\n%s", out)
+	}
+
+	before := commitCount(t, dir)
+	_, answer, wait = startCLI(t, "todo", "--wiki", dir)
+	answer("Mark todos done", "\r")
+	answer("No todos picked", "")
+	wait()
+	if commitCount(t, dir) != before {
+		t.Error("picking nothing committed")
+	}
+}
+
+func TestTodoMarksSeveralDoneInOneCommit(t *testing.T) {
+	env(t)
+	dir := todoWiki(t)
+
+	_, answer, wait := startCLI(t, "todo", "--wiki", dir)
+	answer("Mark todos done", "x"+down+"x\r")
+	wait()
+	if out := mustRun(t, "todo", "--wiki", dir); out != "No open todos.\n" {
+		t.Errorf("todo after the picker:\n%s", out)
+	}
+	if commitCount(t, dir) != "3" || git(t, dir, "status", "--porcelain") != "" {
+		t.Errorf("want 3 commits and a clean tree, got %s", commitCount(t, dir))
+	}
+	if log := read(t, filepath.Join(dir, "log.md")); !strings.Contains(log, "done: Pull the docs for settlement; Conflict: ") {
+		t.Errorf("log.md:\n%s", log)
+	}
+}
+
+// TestPickerScrollsAndFilters picks from more wikis than a picker shows at once.
+func TestPickerScrollsAndFilters(t *testing.T) {
+	env(t)
+	for i := range 20 {
+		newWiki(t, fmt.Sprintf("wiki%02d", i))
+	}
+	screen, answer, wait := startCLI(t, "wiki", "default")
+	answer("Default wiki", "")
+	answer("filter", "") // the key to filter with is on screen
+	if s := screen(); !strings.Contains(s, "wiki05") || strings.Contains(s, "wiki15") {
+		t.Errorf("want the first few wikis only:\n%q", s)
+	}
+	answer("", "/17")
+	answer("17", "\r")
+	answer("Default wiki is now wiki17", "")
+	wait()
+}
+
+func TestStateTakesSeveralLines(t *testing.T) {
+	env(t)
+	t.Setenv("LOREMD_AGENT", "1") // print mode, which shows the claim
+	dir := newWiki(t, "w")
+	git(t, dir, "config", "user.name", "Ada Lovelace")
+	git(t, dir, "config", "user.email", "ada@example.com")
+
+	screen, answer, wait := startCLI(t, "state", "--wiki", dir)
+	answer("What do you know?", "It rains.\nIt pours.\r") // \n is Ctrl+J
+	answer("# Stated claim", "")
+	wait()
+	if !strings.Contains(screen(), "It rains.\r\nIt pours.\r\n") {
+		t.Errorf("output:\n%q", screen())
+	}
+}
+
+// TestAccessiblePrompts answers plain-text prompts, one line each.
+func TestAccessiblePrompts(t *testing.T) {
+	env(t)
+	t.Setenv("ACCESSIBLE", "1")
+	dir := todoWiki(t)
+	up := upstream(t, "payments", map[string]string{"README.md": "hello\n"})
+
+	screen, answer, wait := startCLI(t, "add", "--wiki", dir)
+	answer("Enter a number between", "1\n")
+	answer("Target: A folder, file or glob in a git repo", remote(up)+"\n")
+	answer("[once]", "\n") // the default is shown, and taken
+	answer("proposed change", "n\n")
+	answer(`Add it as "`, "y\n")
+	wait()
+	if s := screen(); strings.Contains(s, "Branch of its origin") || strings.Contains(s, "\x1b[?25l") {
+		t.Errorf("asked a hidden question, or drew a form:\n%q", s)
+	}
+	if out := mustRun(t, "sources", "--wiki", dir); !strings.Contains(out, " once ") {
+		t.Errorf("sources:\n%s", out)
+	}
+
+	_, answer, wait = startCLI(t, "todo", "--wiki", dir)
+	answer("Enter a number between", "1\n")
+	answer("Enter a number between", "2\n")
+	answer("Enter a number between", "0\n")
+	wait()
+	if out := mustRun(t, "todo", "--wiki", dir); out != "No open todos.\n" {
+		t.Errorf("todo:\n%s", out)
+	}
+
+	// Ctrl+C and Ctrl+D remove nothing and release the lock.
+	for _, key := range []string{"\x03", "\x04"} {
+		_, answer, _ = startCLI(t, "sources", "remove", "--wiki", dir)
+		answer("Which source?", "")
+		answer("1:", key)
+		answer("user aborted", "")
+		mustRun(t, "commit", "--wiki", dir)
+		if out := mustRun(t, "sources", "--wiki", dir); !strings.Contains(out, "sum-") {
+			t.Errorf("%q removed the source:\n%s", key, out)
+		}
 	}
 }
 

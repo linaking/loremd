@@ -29,7 +29,7 @@ loremd commit. An open session holds the wiki's lock. loremd commit --abort aban
 			if err != nil {
 				return err
 			}
-			claim, err := arg(args, 0, "the claim", func() (string, error) { return askString("What do you know?", "") })
+			claim, err := arg(args, 0, "the claim", func() (string, error) { return askText("What do you know?") })
 			if err != nil {
 				return err
 			}
