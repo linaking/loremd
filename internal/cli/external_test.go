@@ -46,7 +46,7 @@ case "$req" in *'"message":"describe"'*) echo '{"protocol":1,"summary":"test"}';
 // backdate makes every followed source due.
 func backdate(t *testing.T, dir, name string) {
 	t.Helper()
-	page := filepath.Join(dir, "summary", name+".md")
+	page := filepath.Join(dir, "summary", "sum-"+name+".md")
 	write(t, page, strings.Replace(read(t, page), "pulled: "+today(), "pulled: 2000-01-01", 1))
 	mustRun(t, "commit", "--wiki", dir)
 }
@@ -70,11 +70,11 @@ esac`)
 	if !strings.Contains(out, "Whole would pull 2 file(s)") || !strings.Contains(out, "sub/b.md") {
 		t.Errorf("preview:\n%s", out)
 	}
-	if got := inHead(t, dir, "raw"); got != "raw/whole/a.md\nraw/whole/sub/b.md\n" {
+	if got := inHead(t, dir, "raw"); got != "raw/sum-whole/a.md\nraw/sum-whole/sub/b.md\n" {
 		t.Fatalf("committed:\n%s", got)
 	}
 	before := commitCount(t, dir)
-	mustRun(t, "pull", "Whole", "--wiki", dir)
+	mustRun(t, "pull", "sum-Whole", "--wiki", dir)
 	if commitCount(t, dir) != before {
 		t.Errorf("a same-day pull of unchanged content committed:\n%s", git(t, dir, "show", "--stat"))
 	}
@@ -82,7 +82,7 @@ esac`)
 
 	backdate(t, dir, "Whole")
 	mustRun(t, "pull", "--wiki", dir)
-	if got := git(t, dir, "show", "--format=", "--name-only", "HEAD"); strings.Contains(got, "raw/") || !strings.Contains(got, "summary/Whole.md") {
+	if got := git(t, dir, "show", "--format=", "--name-only", "HEAD"); strings.Contains(got, "raw/") || !strings.Contains(got, "summary/sum-Whole.md") {
 		t.Errorf("a due pull of unchanged content changed:\n%s", got)
 	}
 }
@@ -106,7 +106,7 @@ func TestRejectedCandidateIsReportedAndOthersStillPull(t *testing.T) {
 	up := upstream(t, "good", map[string]string{"a.md": "a\n"})
 	mustRun(t, "add", "git", remote(up), "--wiki", dir, "--every", "1w", "--yes")
 	backdate(t, dir, "good")
-	write(t, filepath.Join(dir, "summary", "Bad.md"), "---\nkind: summary\nconnector: future\ntarget: x\ninterval: 1w\nproposed: false\nraw: raw/bad\ningested: {}\n---\n")
+	write(t, filepath.Join(dir, "summary", "sum-Bad.md"), "---\nkind: summary\nconnector: future\ntarget: x\ninterval: 1w\nproposed: false\nraw: raw/sum-bad\ningested: {}\n---\n")
 	mustRun(t, "commit", "--wiki", dir)
 	bin := t.TempDir()
 	write(t, filepath.Join(bin, "loremd-connector-future"), "#!/bin/sh\necho '{\"protocol\":99}'\n")
@@ -116,7 +116,7 @@ func TestRejectedCandidateIsReportedAndOthersStillPull(t *testing.T) {
 	onPath(t, bin)
 
 	out, err := run(t, "pull", "--wiki", dir)
-	if err == nil || !strings.Contains(out, "Bad: ") || !strings.Contains(out, "protocol version 99") || !strings.Contains(out, "Pulled good") {
+	if err == nil || !strings.Contains(out, "sum-Bad: ") || !strings.Contains(out, "protocol version 99") || !strings.Contains(out, "Pulled sum-good") {
 		t.Fatalf("got %v:\n%s", err, out)
 	}
 	if out, err := run(t, "add", "future", "x", "--wiki", dir, "--once", "--yes"); err == nil || !strings.Contains(out, "protocol version 99") {
@@ -152,12 +152,12 @@ esac`)
 		return string(out)
 	}
 	out := loremd("add", "leaky", "x", "--once", "--yes")
-	if !strings.Contains(out, "Added Leaky") {
+	if !strings.Contains(out, "Added sum-Leaky") {
 		t.Fatalf("add:\n%s", out)
 	}
 	for _, code := range []string{"0", "1"} {
 		t.Setenv("LEAKY_FAIL", code)
-		o := loremd("pull", "Leaky")
+		o := loremd("pull", "sum-Leaky")
 		if !strings.Contains(o, "failed") {
 			t.Errorf("want a failure:\n%s", o)
 		}
@@ -197,45 +197,45 @@ func TestAgentLoop(t *testing.T) {
 	}
 	clean(t, dir)
 	before := commitCount(t, dir)
-	page := read(t, filepath.Join(dir, "summary", "payments.md"))
+	page := read(t, filepath.Join(dir, "summary", "sum-payments.md"))
 
 	// Without the agent, nothing is written and it isn't a failure.
 	mustRun(t, "add", "fixture", "other", "--wiki", dir, "--every", "1w", "--yes")
 	if out := mustRun(t, "pull", "--wiki", dir); !strings.Contains(out, "2 sources need the agent") {
 		t.Errorf("pull:\n%s", out)
 	}
-	pendingOut := mustRun(t, "pull", "--pending", "payments", "--wiki", dir)
-	if again := mustRun(t, "pull", "--pending", "payments", "--wiki", dir); again != pendingOut {
+	pendingOut := mustRun(t, "pull", "--pending", "sum-payments", "--wiki", dir)
+	if again := mustRun(t, "pull", "--pending", "sum-payments", "--wiki", dir); again != pendingOut {
 		t.Errorf("--pending isn't repeatable:\n%s\n%s", pendingOut, again)
 	}
-	if all := mustRun(t, "pull", "--pending", "--wiki", dir); !strings.Contains(all, `"source": "other"`) || !strings.Contains(all, `"source": "payments"`) {
+	if all := mustRun(t, "pull", "--pending", "--wiki", dir); !strings.Contains(all, `"source": "sum-other"`) || !strings.Contains(all, `"source": "sum-payments"`) {
 		t.Errorf("--pending of everything due:\n%s", all)
 	}
 
 	// Round one, search, answers with round two, read. Still nothing is written.
-	round2, err := runIn(t, fakeMCP(t, pendingOut, 1, docs), "pull", "--deliver", "payments", "--wiki", dir)
+	round2, err := runIn(t, fakeMCP(t, pendingOut, 1, docs), "pull", "--deliver", "sum-payments", "--wiki", dir)
 	if err != nil || !strings.Contains(round2, "mcp__docs__read") {
 		t.Fatalf("round one: %v\n%s", err, round2)
 	}
 	clean(t, dir)
-	if inHead(t, dir, "raw") != "" || read(t, filepath.Join(dir, "summary", "payments.md")) != page {
+	if inHead(t, dir, "raw") != "" || read(t, filepath.Join(dir, "summary", "sum-payments.md")) != page {
 		t.Error("an unfinished round changed the wiki")
 	}
 	if entries, _ := os.ReadDir(filepath.Join(dir, ".loremd")); len(entries) != 0 {
 		t.Errorf("something pending was stored: %v", entries)
 	}
 
-	out, err = runIn(t, fakeMCP(t, round2, 1, docs), "pull", "--deliver", "payments", "--wiki", dir)
-	if err != nil || !strings.Contains(out, "Pulled payments") {
+	out, err = runIn(t, fakeMCP(t, round2, 1, docs), "pull", "--deliver", "sum-payments", "--wiki", dir)
+	if err != nil || !strings.Contains(out, "Pulled sum-payments") {
 		t.Fatalf("round two: %v\n%s", err, out)
 	}
-	if got := inHead(t, dir, "raw"); got != "raw/payments/payments-1.md\nraw/payments/payments-2.md\n" {
+	if got := inHead(t, dir, "raw"); got != "raw/sum-payments/payments-1.md\nraw/sum-payments/payments-2.md\n" {
 		t.Errorf("committed:\n%s", got)
 	}
-	if read(t, filepath.Join(dir, "raw", "payments", "payments-1.md")) != docs["payments-1"] {
+	if read(t, filepath.Join(dir, "raw", "sum-payments", "payments-1.md")) != docs["payments-1"] {
 		t.Error("content changed on the way")
 	}
-	if p := read(t, filepath.Join(dir, "summary", "payments.md")); !strings.Contains(p, `"version":1`) || !strings.Contains(p, "pulled: "+today()) {
+	if p := read(t, filepath.Join(dir, "summary", "sum-payments.md")); !strings.Contains(p, `"version":1`) || !strings.Contains(p, "pulled: "+today()) {
 		t.Errorf("no new pull record:\n%s", p)
 	}
 	clean(t, dir)
@@ -247,7 +247,7 @@ func TestAgentLoop(t *testing.T) {
 	}
 
 	// Refreshed by name, it isn't due, so the hint must name it to show its calls.
-	if out := mustRun(t, "pull", "payments", "--wiki", dir); !strings.Contains(out, `(loremd pull --pending "payments")`) {
+	if out := mustRun(t, "pull", "sum-payments", "--wiki", dir); !strings.Contains(out, `(loremd pull --pending "sum-payments")`) {
 		t.Errorf("named pull's hint:\n%s", out)
 	}
 }
@@ -259,14 +259,14 @@ func TestDeliverRefusesBadResults(t *testing.T) {
 	mustRun(t, "add", "fixture", "q", "--wiki", dir, "--once", "--yes")
 	for _, stdin := range []string{"", "nope", "{}", `{"results":[]}`, `{"results":[{"tool":"t"}]}`, `{"results":[{"result":1}]}`,
 		`{"results":[{"tool":"mcp__docs__search","result":"an MCP error"}]}`} {
-		if out, err := runIn(t, stdin, "pull", "--deliver", "q", "--wiki", dir); err == nil {
+		if out, err := runIn(t, stdin, "pull", "--deliver", "sum-q", "--wiki", dir); err == nil {
 			t.Errorf("%q was accepted:\n%s", stdin, out)
 		}
 	}
 	if _, err := runIn(t, "{}", "pull", "--deliver", "--wiki", dir); err == nil {
 		t.Error("--deliver without a source was accepted")
 	}
-	if _, err := run(t, "pull", "--deliver", "--pending", "q", "--wiki", dir); err == nil {
+	if _, err := run(t, "pull", "--deliver", "--pending", "sum-q", "--wiki", dir); err == nil {
 		t.Error("--deliver with --pending was accepted")
 	}
 	clean(t, dir)
@@ -307,24 +307,24 @@ func TestExampleConnector(t *testing.T) {
 
 	dir := newWiki(t, "w")
 	mustRun(t, "add", "webdoc", "guide/setup.md", "--wiki", dir, "--every", "1w", "--yes")
-	raw := filepath.Join(dir, "raw", "setup", "setup.md")
+	raw := filepath.Join(dir, "raw", "sum-setup", "setup.md")
 	if read(t, raw) != "v1\n" {
 		t.Error("not pulled")
 	}
 	before, n := commitCount(t, dir), fetched
-	mustRun(t, "pull", "setup", "--wiki", dir)
+	mustRun(t, "pull", "sum-setup", "--wiki", dir)
 	if commitCount(t, dir) != before || fetched != n {
 		t.Error("an unchanged page was fetched or committed again")
 	}
 	body, etag = "v2\n", `"2"`
-	mustRun(t, "pull", "setup", "--wiki", dir)
+	mustRun(t, "pull", "sum-setup", "--wiki", dir)
 	if read(t, raw) != "v2\n" {
 		t.Error("the change wasn't pulled")
 	}
 	clean(t, dir)
 
 	t.Setenv("WEBDOC_TOKEN", "")
-	if out, err := run(t, "pull", "setup", "--wiki", dir); err == nil || !strings.Contains(out, "403") {
+	if out, err := run(t, "pull", "sum-setup", "--wiki", dir); err == nil || !strings.Contains(out, "403") {
 		t.Errorf("want the connector's own error, got %v:\n%s", err, out)
 	}
 }
@@ -336,9 +336,9 @@ func TestAgentLoopNeverRunsAnUnapprovedSource(t *testing.T) {
 	dir := newWiki(t, "w")
 	marker := filepath.Join(t.TempDir(), "ran")
 	mustRun(t, "add", "command", "touch "+marker, "--wiki", dir, "--once", "--yes", "--name", "Cmd")
-	mustRun(t, "pull", "--pending", "Cmd", "--wiki", dir)
-	out, err := runIn(t, `{"results":[{"tool":"t","result":1}]}`, "pull", "--deliver", "Cmd", "--wiki", dir)
-	if err != nil || !strings.Contains(out, "Skipped Cmd") {
+	mustRun(t, "pull", "--pending", "sum-Cmd", "--wiki", dir)
+	out, err := runIn(t, `{"results":[{"tool":"t","result":1}]}`, "pull", "--deliver", "sum-Cmd", "--wiki", dir)
+	if err != nil || !strings.Contains(out, "Skipped sum-Cmd") {
 		t.Errorf("got %v:\n%s", err, out)
 	}
 	if _, err := os.Stat(marker); err == nil {
@@ -356,9 +356,9 @@ func TestEditedTargetGetsNoOldPullRecord(t *testing.T) {
 *) printf %s "$req" | sed 's/.*"target":"\([^"]*\)".*/\1/' >"$dir/a.md"; echo '{"complete":true,"pull_record":{"v":1}}';;
 esac`)
 	mustRun(t, "add", "versioned", "one", "--wiki", dir, "--once", "--yes")
-	mustRun(t, "sources", "edit", "V", "--target", "two", "--wiki", dir)
-	mustRun(t, "pull", "V", "--wiki", dir)
-	if got := read(t, filepath.Join(dir, "raw", "v", "a.md")); strings.TrimSpace(got) != "two" {
+	mustRun(t, "sources", "edit", "sum-V", "--target", "two", "--wiki", dir)
+	mustRun(t, "pull", "sum-V", "--wiki", dir)
+	if got := read(t, filepath.Join(dir, "raw", "sum-v", "a.md")); strings.TrimSpace(got) != "two" {
 		t.Errorf("still has the old target's content: %q", got)
 	}
 }

@@ -48,7 +48,7 @@ loremd init ~/wiki --name wiki --default
 
 A wiki is a git repo of its own, so give it a new directory. `--default` makes it the one loremd uses from any directory where you don't name another.
 
-Two files in it are yours to edit whenever you like: `loremd.toml` holds the page kinds, and `schema.md` holds the rules the LLM follows, in plain language. The defaults are fine to start with. Run `loremd commit` after you edit anything by hand.
+Two files in it are yours to edit whenever you like: `loremd.toml` holds the page kinds and their abbreviations, and `schema.md` holds the rules the LLM follows, in plain language. The defaults are fine to start with. Run `loremd commit` after you edit anything by hand.
 
 ## 3. Add a source
 
@@ -69,6 +69,8 @@ loremd add git '~/code/foo//docs/**/*.md' --every 1w --track --branch dev  # ori
 ```
 
 In a terminal, `add` asks for a branch to track if you don't pass `--track`. Without one, loremd reads the files as they are, uncommitted edits included, except those git ignores, and never contacts the remote. With it, each pull fetches the branch into a ref of loremd's own (`refs/loremd/<branch>`), so your branches, files and `origin/*` stay as they are. The target is stored as `~/code/foo#dev//docs/**/*.md`; use that form with `loremd sources edit --target`. You approve a local checkout once on each machine.
+
+The source's summary page is `sum-LLM Wiki gist.md`: every page's file name starts with its page kind's abbreviation, here `sum` for summary, while its heading and the links to it show the title alone. `--name` sets the title. If the name is taken, `add` asks for another. Commands that take a source want the full name, as `loremd sources` lists it: `loremd pull "sum-LLM Wiki gist"`.
 
 Run `loremd connectors` to see the other source kinds.
 

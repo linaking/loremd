@@ -65,74 +65,72 @@ func TestAddPreviewsThenAddsAGitSource(t *testing.T) {
 	}
 
 	mustRun(t, "add", "git", target, "--wiki", dir, "--every", "4w", "--yes")
-	page := read(t, filepath.Join(dir, "summary", "payments docs.md"))
-	for _, want := range []string{"kind: summary\n", "connector: git\n", "target: " + target + "\n", "interval: 4w\n", "proposed: false\n", "raw: raw/payments-docs\n", "pulled: " + today() + "\n", "pull_record: '{\"tree\":", "ingested: {}\n"} {
+	page := read(t, filepath.Join(dir, "summary", "sum-payments docs.md"))
+	for _, want := range []string{"kind: summary\n", "connector: git\n", "target: " + target + "\n", "interval: 4w\n", "proposed: false\n", "raw: raw/sum-payments-docs\n", "pulled: " + today() + "\n", "pull_record: '{\"tree\":", "ingested: {}\n"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("summary page missing %q:\n%s", want, page)
 		}
 	}
-	if read(t, filepath.Join(dir, "raw", "payments-docs", "sub", "b.md")) != "beta\n" {
+	if read(t, filepath.Join(dir, "raw", "sum-payments-docs", "sub", "b.md")) != "beta\n" {
 		t.Error("raw file not pulled")
 	}
-	if _, err := os.Stat(filepath.Join(dir, "raw", "payments-docs", "logo.png")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, "raw", "sum-payments-docs", "logo.png")); !os.IsNotExist(err) {
 		t.Error("a non-UTF-8 file was pulled")
 	}
 	if commitCount(t, dir) != "2" || git(t, dir, "status", "--porcelain") != "" {
 		t.Errorf("want one add commit and a clean tree, got %s commits", commitCount(t, dir))
 	}
 	log := read(t, filepath.Join(dir, "log.md"))
-	if !strings.Contains(log, "] add | payments docs\n") || !strings.Contains(log, "- created [[payments docs]]\n") {
+	if !strings.Contains(log, "] add | sum-payments docs\n") || !strings.Contains(log, "- created [[sum-payments docs|payments docs]]\n") {
 		t.Errorf("log.md:\n%s", log)
 	}
 
 	// A one-off, proposed source of a single file.
 	mustRun(t, "add", "git", remote(up)+"//README.md", "--wiki", dir, "--once", "--proposed", "--yes", "--name", "Readme")
-	page = read(t, filepath.Join(dir, "summary", "Readme.md"))
+	page = read(t, filepath.Join(dir, "summary", "sum-Readme.md"))
+	if !strings.HasSuffix(page, "---\n\n# Readme\n") {
+		t.Errorf("the heading isn't the title alone:\n%s", page)
+	}
 	if !strings.Contains(page, "interval: once\n") || !strings.Contains(page, "proposed: true\n") {
 		t.Errorf("summary page:\n%s", page)
 	}
-	if read(t, filepath.Join(dir, "raw", "readme", "README.md")) != "not under docs\n" {
+	if read(t, filepath.Join(dir, "raw", "sum-readme", "README.md")) != "not under docs\n" {
 		t.Error("single-file source not pulled")
 	}
 }
 
-func TestAddNamesASourceWhoseTitleIsTaken(t *testing.T) {
-	env(t)
-	dir := newWiki(t, "w")
-	up := upstream(t, "payments", map[string]string{"a.md": "a\n"})
-	write(t, filepath.Join(dir, "entity", "payments.md"), "---\nkind: entity\n---\n")
-
-	mustRun(t, "add", "git", remote(up), "--wiki", dir, "--once", "--yes")
-	if _, err := os.Stat(filepath.Join(dir, "summary", "payments (source).md")); err != nil {
-		t.Fatalf("taken title didn't fall back to the suggestion: %v", err)
-	}
-	if out, err := run(t, "add", "git", remote(up), "--wiki", dir, "--once", "--yes"); err == nil || !strings.Contains(out, "--name") {
-		t.Fatalf("suggestion taken too: want an error asking for --name, got %v:\n%s", err, out)
-	}
-	if _, err := run(t, "add", "git", remote(up), "--wiki", dir, "--once", "--yes", "--name", "Payments"); err == nil {
-		t.Fatal("--name of a taken name (ignoring case) succeeded")
-	}
-	mustRun(t, "add", "git", remote(up), "--wiki", dir, "--once", "--yes", "--name", "Payments again")
-}
-
-func TestAddNamesASourceWhoseTitleIsInvalid(t *testing.T) {
+func TestAddFailsOnATakenNameWithoutATerminal(t *testing.T) {
 	env(t)
 	installFixture(t)
 	dir := newWiki(t, "w")
-	title := "spec-7: Stable keys for region/zone/rack"
-	valid := "spec-7 Stable keys for region zone rack"
+	up := upstream(t, "payments", map[string]string{"a.md": "a\n"})
+	write(t, filepath.Join(dir, "entity", "ent-payments.md"), "---\nkind: entity\nparent: \"[[sum-payments|payments]]\"\n---\n")
 
+	// Another page kind's page can have the same title.
+	mustRun(t, "add", "git", remote(up), "--wiki", dir, "--once", "--yes")
+	before := commitCount(t, dir)
+	refused := func(name string, args ...string) {
+		t.Helper()
+		out, err := run(t, append([]string{"add", "--wiki", dir, "--once", "--yes"}, args...)...)
+		if err == nil || !strings.Contains(out, `"`+name+`" is taken`) || !strings.Contains(out, "--name") {
+			t.Errorf("want an error naming %q and asking for --name, got %v:\n%s", name, err, out)
+		}
+		if clean(t, dir); commitCount(t, dir) != before {
+			t.Error("a refused add committed")
+		}
+	}
+	refused("sum-payments", "git", remote(up))
+	refused("sum-Payments", "git", remote(up), "--name", "Payments") // ignoring case
+	mustRun(t, "add", "git", remote(up), "--wiki", dir, "--once", "--yes", "--name", "Payments again")
+
+	// Banned characters are still replaced, but a conflict after that fails too.
+	title, valid := "spec-7: Stable keys for region/zone/rack", "spec-7 Stable keys for region zone rack"
 	mustRun(t, "add", "fixture", title, "--wiki", dir, "--once", "--yes")
-	if _, err := os.Stat(filepath.Join(dir, "summary", valid+".md")); err != nil {
-		t.Fatalf("invalid title didn't fall back to its valid form: %v", err)
+	if page := read(t, filepath.Join(dir, "summary", "sum-"+valid+".md")); !strings.Contains(page, "\n# "+valid+"\n") {
+		t.Errorf("summary page:\n%s", page)
 	}
-	mustRun(t, "add", "fixture", title, "--wiki", dir, "--once", "--yes")
-	if _, err := os.Stat(filepath.Join(dir, "summary", valid+" (source).md")); err != nil {
-		t.Fatalf("taken valid form didn't fall back to the suggestion: %v", err)
-	}
-	if out, err := run(t, "add", "fixture", title, "--wiki", dir, "--once", "--yes"); err == nil || !strings.Contains(out, "--name") {
-		t.Fatalf("both taken: want an error asking for --name, got %v:\n%s", err, out)
-	}
+	before = commitCount(t, dir)
+	refused("sum-"+valid, "fixture", title)
 }
 
 func TestAddNeedsItsArgumentsWithoutATerminal(t *testing.T) {
@@ -157,14 +155,14 @@ func TestPullOfOneSourceSkipsUnchangedContent(t *testing.T) {
 	dir := newWiki(t, "w")
 	up := upstream(t, "payments", map[string]string{"docs/a.md": "alpha\n", "docs/sub/b.md": "beta\n", "README.md": "r\n"})
 	mustRun(t, "add", "git", remote(up)+"//docs", "--wiki", dir, "--every", "4w", "--yes")
-	raw := filepath.Join(dir, "raw", "payments-docs")
+	raw := filepath.Join(dir, "raw", "sum-payments-docs")
 
 	change(t, up, map[string]string{"docs/a.md": "alpha 2\n", "docs/sub/b.md": "", "docs/c.md": "gamma\n"})
 	if out := mustRun(t, "pull", "--wiki", dir); !strings.Contains(out, "Nothing is due") || commitCount(t, dir) != "2" {
 		t.Fatalf("pull with nothing due:\n%s", out)
 	}
 
-	mustRun(t, "pull", "payments docs", "--wiki", dir)
+	mustRun(t, "pull", "sum-payments docs", "--wiki", dir)
 	if read(t, filepath.Join(raw, "a.md")) != "alpha 2\n" || read(t, filepath.Join(raw, "c.md")) != "gamma\n" {
 		t.Error("changed files not pulled")
 	}
@@ -174,13 +172,13 @@ func TestPullOfOneSourceSkipsUnchangedContent(t *testing.T) {
 	if commitCount(t, dir) != "3" || git(t, dir, "status", "--porcelain") != "" {
 		t.Fatalf("want a pull commit and a clean tree, got %s commits", commitCount(t, dir))
 	}
-	if log := read(t, filepath.Join(dir, "log.md")); !strings.Contains(log, "] pull | payments docs\n") {
+	if log := read(t, filepath.Join(dir, "log.md")); !strings.Contains(log, "] pull | sum-payments docs\n") {
 		t.Errorf("log.md:\n%s", log)
 	}
 
 	// Upstream changes outside the source's folder change nothing in the wiki.
 	change(t, up, map[string]string{"README.md": "r2\n"})
-	out := mustRun(t, "pull", "Payments Docs", "--wiki", dir)
+	out := mustRun(t, "pull", "sum-Payments Docs", "--wiki", dir)
 	if commitCount(t, dir) != "3" || git(t, dir, "status", "--porcelain") != "" {
 		t.Fatalf("unchanged content made a diff:\n%s\n%s", out, git(t, dir, "status", "--porcelain"))
 	}
@@ -200,7 +198,7 @@ func TestPullTakesWhatsDueAndReportsFailuresByName(t *testing.T) {
 	change(t, other, map[string]string{"a.md": "a2\n"})
 
 	summary := func(name, target, interval, extra string) {
-		write(t, filepath.Join(dir, "summary", name+".md"), "---\nkind: summary\nconnector: git\ntarget: "+target+"\ninterval: "+interval+"\nproposed: false\nraw: raw/"+strings.ToLower(name)+"\n"+extra+"ingested: {}\n---\n")
+		write(t, filepath.Join(dir, "summary", "sum-"+name+".md"), "---\nkind: summary\nconnector: git\ntarget: "+target+"\ninterval: "+interval+"\nproposed: false\nraw: raw/sum-"+strings.ToLower(name)+"\n"+extra+"ingested: {}\n---\n")
 	}
 	summary("Never", remote(other), "once", "")
 	summary("Stale", remote(other), "1w", "pulled: 2000-01-01\n")
@@ -213,22 +211,22 @@ func TestPullTakesWhatsDueAndReportsFailuresByName(t *testing.T) {
 		t.Fatalf("want an error naming the failed source, got %v:\n%s", err, out)
 	}
 	for _, name := range []string{"never", "stale"} {
-		if read(t, filepath.Join(dir, "raw", name, "a.md")) != "a2\n" {
+		if read(t, filepath.Join(dir, "raw", "sum-"+name, "a.md")) != "a2\n" {
 			t.Errorf("due source %s not pulled", name)
 		}
 	}
 	for _, name := range []string{"fresh", "other"} {
-		if read(t, filepath.Join(dir, "raw", name, "a.md")) != "a\n" {
+		if read(t, filepath.Join(dir, "raw", "sum-"+name, "a.md")) != "a\n" {
 			t.Errorf("source %s pulled before it was due", name)
 		}
 	}
-	if b := read(t, filepath.Join(dir, "summary", "Broken.md")); !strings.Contains(b, `pull_record: '{"tree":"old"}'`) || !strings.Contains(b, "pulled: 2000-01-01") {
+	if b := read(t, filepath.Join(dir, "summary", "sum-Broken.md")); !strings.Contains(b, `pull_record: '{"tree":"old"}'`) || !strings.Contains(b, "pulled: 2000-01-01") {
 		t.Errorf("failed source lost its pull record:\n%s", b)
 	}
 	if commitCount(t, dir) == before || git(t, dir, "status", "--porcelain") != "" {
 		t.Error("the sources that succeeded weren't committed")
 	}
-	if log := read(t, filepath.Join(dir, "log.md")); !strings.Contains(log, "] pull | Never, Stale\n") {
+	if log := read(t, filepath.Join(dir, "log.md")); !strings.Contains(log, "] pull | sum-Never, sum-Stale\n") {
 		t.Errorf("log.md:\n%s", log)
 	}
 }
@@ -268,13 +266,13 @@ func TestIgnoredRawFilesAreCommitted(t *testing.T) {
 			write(t, filepath.Join(dir, ".loremd", "scratch"), "local\n")
 
 			mustRun(t, "add", "git", remote(up), "--wiki", dir, "--once", "--yes")
-			if got, want := inHead(t, dir, "raw"), "raw/p/.gitignore\nraw/p/gone.txt\nraw/p/kept.txt\nraw/p/m.md\n"; got != want {
+			if got, want := inHead(t, dir, "raw"), "raw/sum-p/.gitignore\nraw/sum-p/gone.txt\nraw/sum-p/kept.txt\nraw/sum-p/m.md\n"; got != want {
 				t.Errorf("after add, committed:\n%swant:\n%s", got, want)
 			}
-			if inHead(t, dir, "summary") != "summary/p.md\n" {
+			if inHead(t, dir, "summary") != "summary/sum-p.md\n" {
 				t.Error("summary page not committed")
 			}
-			if log := read(t, filepath.Join(dir, "log.md")); !strings.Contains(log, "- created [[p]]\n") {
+			if log := read(t, filepath.Join(dir, "log.md")); !strings.Contains(log, "- created [[sum-p|p]]\n") {
 				t.Errorf("log.md:\n%s", log)
 			}
 
@@ -283,11 +281,11 @@ func TestIgnoredRawFilesAreCommitted(t *testing.T) {
 			git(t, up, "add", "-f", "kept.txt", "new.txt")
 			git(t, up, "rm", "-q", "gone.txt")
 			git(t, up, "commit", "-q", "-m", "change")
-			mustRun(t, "pull", "p", "--wiki", dir)
-			if got, want := inHead(t, dir, "raw"), "raw/p/.gitignore\nraw/p/kept.txt\nraw/p/m.md\nraw/p/new.txt\n"; got != want {
+			mustRun(t, "pull", "sum-p", "--wiki", dir)
+			if got, want := inHead(t, dir, "raw"), "raw/sum-p/.gitignore\nraw/sum-p/kept.txt\nraw/sum-p/m.md\nraw/sum-p/new.txt\n"; got != want {
 				t.Errorf("after pull, committed:\n%swant:\n%s", got, want)
 			}
-			if git(t, dir, "show", "HEAD:raw/p/kept.txt") != "two\n" {
+			if git(t, dir, "show", "HEAD:raw/sum-p/kept.txt") != "two\n" {
 				t.Error("changed ignored file not committed")
 			}
 			if got := inHead(t, dir, ".loremd"); got != "" {
@@ -302,7 +300,7 @@ func TestSourceWithNothingToPullIsAdded(t *testing.T) {
 	dir := newWiki(t, "w")
 	up := upstream(t, "p", map[string]string{"logo.png": "\x89PNG\x00\xff\xfe"})
 	mustRun(t, "add", "git", remote(up), "--wiki", dir, "--once", "--yes")
-	if inHead(t, dir, "summary") != "summary/p.md\n" {
+	if inHead(t, dir, "summary") != "summary/sum-p.md\n" {
 		t.Error("summary page not committed")
 	}
 }
@@ -332,7 +330,7 @@ func TestPullSwapsFoldersAndFiles(t *testing.T) {
 	dir := newWiki(t, "w")
 	up := upstream(t, "p", map[string]string{"x/y.md": "y\n", "x/deep/z.md": "z\n", "old/deep/a.md": "a\n", "keep.md": "k\n"})
 	mustRun(t, "add", "git", remote(up), "--wiki", dir, "--once", "--yes")
-	raw := filepath.Join(dir, "raw", "p")
+	raw := filepath.Join(dir, "raw", "sum-p")
 	check := func(want string) {
 		t.Helper()
 		if got := inHead(t, dir, "raw"); got != want {
@@ -349,8 +347,8 @@ func TestPullSwapsFoldersAndFiles(t *testing.T) {
 	// A folder becomes a file, and another folder is gone.
 	git(t, up, "rm", "-rq", "x", "old")
 	change(t, up, map[string]string{"x": "now a file\n"})
-	mustRun(t, "pull", "p", "--wiki", dir)
-	check("raw/p/keep.md\nraw/p/x\n")
+	mustRun(t, "pull", "sum-p", "--wiki", dir)
+	check("raw/sum-p/keep.md\nraw/sum-p/x\n")
 	if read(t, filepath.Join(raw, "x")) != "now a file\n" {
 		t.Error("the new file's content wasn't pulled")
 	}
@@ -358,8 +356,8 @@ func TestPullSwapsFoldersAndFiles(t *testing.T) {
 	// The file becomes a folder again.
 	git(t, up, "rm", "-q", "x")
 	change(t, up, map[string]string{"x/y.md": "y2\n"})
-	mustRun(t, "pull", "p", "--wiki", dir)
-	check("raw/p/keep.md\nraw/p/x/y.md\n")
+	mustRun(t, "pull", "sum-p", "--wiki", dir)
+	check("raw/sum-p/keep.md\nraw/sum-p/x/y.md\n")
 	if read(t, filepath.Join(raw, "x", "y.md")) != "y2\n" {
 		t.Error("the new folder's content wasn't pulled")
 	}
@@ -368,8 +366,8 @@ func TestPullSwapsFoldersAndFiles(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(raw, "left", "over"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	mustRun(t, "pull", "p", "--wiki", dir)
-	check("raw/p/keep.md\nraw/p/x/y.md\n")
+	mustRun(t, "pull", "sum-p", "--wiki", dir)
+	check("raw/sum-p/keep.md\nraw/sum-p/x/y.md\n")
 }
 
 func TestPullRecoversFromALeftoverEmptyFolder(t *testing.T) {
@@ -377,12 +375,12 @@ func TestPullRecoversFromALeftoverEmptyFolder(t *testing.T) {
 	dir := newWiki(t, "w")
 	up := upstream(t, "p", map[string]string{"keep.md": "k\n"})
 	mustRun(t, "add", "git", remote(up), "--wiki", dir, "--once", "--yes")
-	x := filepath.Join(dir, "raw", "p", "x")
+	x := filepath.Join(dir, "raw", "sum-p", "x")
 	if err := os.MkdirAll(filepath.Join(x, "deep"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	change(t, up, map[string]string{"x": "now a file\n"})
-	mustRun(t, "pull", "p", "--wiki", dir)
+	mustRun(t, "pull", "sum-p", "--wiki", dir)
 	if read(t, x) != "now a file\n" {
 		t.Error("the new file's content wasn't pulled")
 	}

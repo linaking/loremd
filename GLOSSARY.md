@@ -17,8 +17,20 @@ An LLM-written markdown file in the **wiki**, part of Karpathy's wiki layer. Eac
 _Avoid_: Note, article, doc
 
 **Page kind** *(new)*:
-What a **page** is, for example entity, concept or decision. Each **wiki**'s **schema** defines its own page kinds, except the built-in **summary page**.
+What a **page** is, for example entity, concept or decision. Each **wiki**'s **schema** defines its own page kinds, except the built-in **summary page**, and gives each an **abbreviation**.
 _Avoid_: Page type, type, kind (on its own)
+
+**Abbreviation** *(new)*:
+The short form of a **page kind**, such as `ent` for entity, that starts the **name** of each of its **pages**.
+_Avoid_: Prefix, code, tag
+
+**Title** *(new)*:
+What a **page** is called where people read it: in its heading and in links to it. Pages of different **page kinds** can share a title.
+_Avoid_: Name (when the title is meant), label
+
+**Name** *(new)*:
+A **page**'s file name without `.md`: its **page kind**'s **abbreviation**, a hyphen and its **title**, such as `ent-Payments`. It's unique across the **wiki**, ignoring case, and links point to it. A **source**'s name is its **summary page**'s.
+_Avoid_: Slug, ID, title (when the name is meant)
 
 **Parent page** *(new)*:
 The **page** another page sits under in the wiki's hierarchy. The hierarchy never depends on folders.

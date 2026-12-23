@@ -36,7 +36,7 @@ var (
 	imageRE      = regexp.MustCompile(`!\[[^\]]*\]\([^)]*\)`)
 	parentRE     = regexp.MustCompile(`^\[\[([^\]]+)\]\]$`)
 	qualifier    = `(?:\s+\((?:inferred|ambiguous|uncertain)\))?$`
-	// [[RFC 12]], optionally with the raw file and line: [[RFC 12]], raw/rfc-12/rfc-12.md:90
+	// [[sum-RFC 12|RFC 12]], optionally with the raw file and line: [[sum-RFC 12|RFC 12]], raw/sum-rfc-12/rfc-12.md:90
 	sourceCiteRE = regexp.MustCompile(`^\[\[([^\]]+)\]\](?:,\s*(raw/.+):([1-9][0-9]*))?` + qualifier)
 	// Stated by Ada Lovelace <ada@example.com>, 2026-12-18
 	statedCiteRE = regexp.MustCompile(`^Stated by [^<>]*\S <[^<>\s@]+@[^<>\s@]+>, ([0-9]{4}-[0-9]{2}-[0-9]{2})` + qualifier)
@@ -283,13 +283,19 @@ func (w *Wiki) Lint() (problems, known []Problem, err error) {
 			}
 		}
 
+		if a := w.Config.abbreviation(pg.PageKind); a != "" {
+			if title, ok := strings.CutPrefix(pg.Name, a+"-"); !ok || title == "" {
+				report(1, "page name %q must be %q and then a title, since its page kind is %s", pg.Name, a+"-", pg.PageKind)
+			}
+		}
+
 		if pg.Parent != nil {
 			line := 1 + slices.IndexFunc(lines[:bodyStart], func(l string) bool { return strings.HasPrefix(l, "parent:") })
 			s, _ := pg.Parent.(string)
 			m := parentRE.FindStringSubmatch(strings.TrimSpace(s))
 			switch {
 			case m == nil:
-				report(line, `parent must be a quoted wikilink, like parent: "[[Payments]]"`)
+				report(line, `parent must be a quoted wikilink, like parent: "[[ent-Payments|Payments]]"`)
 			case find(linkTarget(m[1])) == nil:
 				report(line, "missing parent [[%s]]: no page has that name", linkTarget(m[1]))
 			default:
@@ -335,7 +341,7 @@ func (w *Wiki) Lint() (problems, known []Problem, err error) {
 				}
 				continue
 			}
-			report(d.line, `footnote [^%s] isn't a citation: want "[[Summary page]]" with an optional ", raw/<file>:<line>", or "Stated by Name <email>, YYYY-MM-DD", then an optional (inferred), (ambiguous) or (uncertain)`, id)
+			report(d.line, `footnote [^%s] isn't a citation: want "[[sum-Title|Title]]" with an optional ", raw/<file>:<line>", or "Stated by Name <email>, YYYY-MM-DD", then an optional (inferred), (ambiguous) or (uncertain)`, id)
 		}
 
 		covered := make([]bool, len(doc.blocks))

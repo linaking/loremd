@@ -34,7 +34,7 @@ type Batch struct {
 // Item is one raw file, or one part of a split one, handed to the agent.
 type Item struct {
 	Source      *Source
-	Path        string // wiki-relative: raw/rfc-12/rfc-12.md
+	Path        string // wiki-relative: raw/sum-rfc-12/rfc-12.md
 	Status      string // new, changed or deleted
 	Part, Parts int    // 0 unless the file is split
 	Line, End   int    // the lines to read, 1-based and inclusive; 0 for a deleted file

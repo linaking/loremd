@@ -53,19 +53,19 @@ DOC
   loremd init "$1/wiki" --name payments --default
   loremd add git "$1/refunds" --once --yes --name "Refund docs"
   loremd add git "$1/payouts" --once --yes --proposed --name "Instant payouts"
-  mkdir -p "$1/wiki/concept"
-  cat > "$1/wiki/concept/Refund.md" <<'DOC'
+  mkdir -p "$1/wiki/concept" "$1/wiki/overview"
+  cat > "$1/wiki/concept/con-Refund.md" <<'DOC'
 ---
 kind: concept
 description: How and when a customer gets their money back
-parent: "[[Payments]]"
+parent: "[[ovr-Payments|Payments]]"
 ---
 
 Refunds settle within five business days.[^1]
 
-[^1]: [[Refund docs]], raw/refund-docs/refunds.md:3
+[^1]: [[sum-Refund docs|Refund docs]], raw/sum-refund-docs/refunds.md:3
 DOC
-  cat > "$1/wiki/concept/Payments.md" <<'DOC'
+  cat > "$1/wiki/overview/ovr-Payments.md" <<'DOC'
 ---
 kind: overview
 description: Everything about taking and returning money

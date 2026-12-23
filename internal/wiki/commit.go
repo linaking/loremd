@@ -37,7 +37,7 @@ func (w *Wiki) Commit(op, title string, pulled ...*Source) ([]Change, bool, erro
 	if err != nil {
 		return nil, false, err
 	}
-	newLog := append(slices.Clip(oldLog), logEntry(time.Now(), op, title, changes)...)
+	newLog := append(slices.Clip(oldLog), w.logEntry(time.Now(), op, title, changes)...)
 	if err := os.WriteFile(logPath, newLog, 0o644); err != nil {
 		return nil, false, err
 	}

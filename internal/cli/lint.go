@@ -49,8 +49,8 @@ func lintCmd() *cobra.Command {
 	var llm, print, uncited, record bool
 	cmd := &cobra.Command{
 		Use:   "lint",
-		Short: "Check citations, links, parents, orphans and name clashes; --llm adds the health check",
-		Long: `Check the wiki without an LLM: citations, links, parents, orphans and name clashes.
+		Short: "Check citations, links, parents, orphans and page names; --llm adds the health check",
+		Long: `Check the wiki without an LLM: citations, links, parents, orphans and page names.
 
 With --llm, the agent then runs the health check: it looks for contradictions, stale
 claims and missing cross-references, and reports them without changing the wiki. Only

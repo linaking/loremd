@@ -115,19 +115,45 @@ func TestAddSaysWhyANameWontDo(t *testing.T) {
 	t.Setenv("LOREMD_AGENT", "1") // the source needs an agent, and this test isn't about asking for one
 	installFixture(t)
 	dir := newWiki(t, "w")
-	write(t, filepath.Join(dir, "entity", "taken.md"), "---\nkind: entity\n---\n")
+	write(t, filepath.Join(dir, "summary", "sum-taken.md"), "---\nkind: summary\n---\n")
 
 	const clear = "\x15" // Ctrl+U clears the suggested name
 	screen, answer, wait := startCLI(t, "add", "fixture", "a/b", "--wiki", dir, "--once", "--proposed=false", "--yes")
 	answer(`can't be a page name`, clear+"x:y\r")
 	answer(`"x:y" can't be a page name`, clear+"taken\r")
-	answer(`"taken" is taken. Try another`, clear+"fresh\r")
+	answer(`"sum-taken" is taken. Try another`, clear+"fresh\r")
 	wait()
 	if strings.Contains(screen(), `"a/b" is taken`) {
 		t.Errorf("an invalid title was reported as taken:\n%q", screen())
 	}
-	if _, err := os.Stat(filepath.Join(dir, "summary", "fresh.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "summary", "sum-fresh.md")); err != nil {
 		t.Errorf("summary page not named fresh: %v; output:\n%q", err, screen())
+	}
+}
+
+// TestTakenNamePromptsForAnother passes add and file a --name that's taken.
+func TestTakenNamePromptsForAnother(t *testing.T) {
+	env(t)
+	dir := ledgerWiki(t)
+	useAgent(t, "cat <<'EOF'\n"+ledgerAnswer+"\nEOF")
+	mustRun(t, "query", "How often?", "--wiki", dir)
+	id := strings.TrimSuffix(filepath.Base(answers(t, dir)[0]), ".md")
+	up := upstream(t, "up", map[string]string{"a.md": "a\n"})
+
+	for _, tc := range []struct {
+		args        []string
+		taken, page string
+	}{
+		{[]string{"add", "git", remote(up), "--name", "RFC", "--once", "--proposed=false", "--yes"}, "sum-RFC", "summary/sum-fresh.md"},
+		{[]string{"file", id, "--name", "Ledger", "--kind", "entity"}, "ent-Ledger", "entity/ent-fresh.md"},
+	} {
+		_, answer, wait := startCLI(t, append(tc.args, "--wiki", dir)...)
+		answer(`"`+tc.taken+`" is taken`, "\r") // the same name again
+		answer(`"`+tc.taken+`" is taken`, "\x15fresh\r")
+		wait()
+		if page := read(t, filepath.Join(dir, tc.page)); !strings.Contains(page, "\n# fresh\n") {
+			t.Errorf("%s:\n%s", tc.page, page)
+		}
 	}
 }
 
@@ -140,10 +166,10 @@ func TestTodoPickerMarksDone(t *testing.T) {
 	answer("Mark a todo done", "\x1b[B\r") // down arrow, then Enter
 	wait()
 
-	if page := read(t, filepath.Join(dir, "entity", "Payments.md")); !strings.Contains(page, "- [x] Conflict:") {
+	if page := read(t, filepath.Join(dir, "entity", "ent-Payments.md")); !strings.Contains(page, "- [x] Conflict:") {
 		t.Errorf("second todo not marked done:\n%s", page)
 	}
-	if out := mustRun(t, "todo", "--wiki", dir); out != "entity/Ledger.md:7: Pull the docs for settlement\n" {
+	if out := mustRun(t, "todo", "--wiki", dir); out != "entity/ent-Ledger.md:7: Pull the docs for settlement\n" {
 		t.Errorf("todo after the picker:\n%s", out)
 	}
 }
@@ -156,12 +182,12 @@ func TestQueryOffersToFile(t *testing.T) {
 
 	screen, answer, wait := startCLI(t, "query", "How often?", "--wiki", dir)
 	answer("File this answer", "y")
-	answer("Page name", "\r")
+	answer("Page title", "\r")
 	wait()
 	if i, j := strings.Index(screen(), "They post daily"), strings.Index(screen(), "File this answer"); i < 0 || i > j {
 		t.Errorf("the answer isn't shown before the question:\n%q", screen())
 	}
-	if !strings.Contains(read(t, filepath.Join(dir, "synthesis", "How often.md")), "They post daily") {
+	if !strings.Contains(read(t, filepath.Join(dir, "synthesis", "syn-How often.md")), "They post daily") {
 		t.Error("not filed")
 	}
 	before := commitCount(t, dir)

@@ -5,7 +5,7 @@ Every paragraph, list item or table row that makes a claim is covered by at leas
 ```markdown
 The service retries failed jobs three times.[^1]
 
-[^1]: [[RFC 12]], raw/rfc-12/rfc-12.md:90
+[^1]: [[sum-RFC 12|RFC 12]], raw/sum-rfc-12/rfc-12.md:90
 [^2]: Stated by Ada Lovelace <ada@example.com>, 2026-12-18 (uncertain)
 ```
 

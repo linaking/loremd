@@ -47,13 +47,13 @@ func TestPullAndAddUseTheConfiguredAgent(t *testing.T) {
 	installFixture(t)
 	dir := newWiki(t, "w")
 
-	doc := useAgent(t, "pwd > \"$doc.pwd\"\n"+deliverScript("one"))
+	doc := useAgent(t, "pwd > \"$doc.pwd\"\n"+deliverScript("sum-one"))
 	screen, _, wait := startCLI(t, "add", "fixture", "q", "--name", "one", "--wiki", dir, "--once", "--proposed=false", "--yes")
 	wait()
-	if got := inHead(t, dir, "raw"); got != "raw/one/doc.md\n" || !strings.Contains(screen(), "Added one and pulled it") {
+	if got := inHead(t, dir, "raw"); got != "raw/sum-one/doc.md\n" || !strings.Contains(screen(), "Added sum-one and pulled it") {
 		t.Fatalf("add committed %q; output:\n%s", got, screen())
 	}
-	if d := read(t, doc); !strings.Contains(d, "# Instructions: pull") || !strings.Contains(d, `"source": "one"`) || strings.Contains(d, "{{") {
+	if d := read(t, doc); !strings.Contains(d, "# Instructions: pull") || !strings.Contains(d, `"source": "sum-one"`) || strings.Contains(d, "{{") {
 		t.Errorf("the agent got:\n%s", d)
 	}
 	if strings.HasPrefix(read(t, doc+".pwd"), dir) {
@@ -63,9 +63,9 @@ func TestPullAndAddUseTheConfiguredAgent(t *testing.T) {
 
 	// The same day, a second pull changes nothing in the wiki, but the source is still done.
 	before := commitCount(t, dir)
-	screen, _, wait = startCLI(t, "pull", "one", "--wiki", dir)
+	screen, _, wait = startCLI(t, "pull", "sum-one", "--wiki", dir)
 	wait()
-	if s := screen(); !strings.Contains(s, "The agent pulled one") || strings.Contains(s, "needs the agent") || commitCount(t, dir) != before {
+	if s := screen(); !strings.Contains(s, "The agent pulled sum-one") || strings.Contains(s, "needs the agent") || commitCount(t, dir) != before {
 		t.Errorf("unchanged pull:\n%s", s)
 	}
 	if left, _ := filepath.Glob(filepath.Join(os.Getenv("XDG_CACHE_HOME"), "loremd", "agent", "pull-*")); len(left) > 0 {
@@ -74,11 +74,11 @@ func TestPullAndAddUseTheConfiguredAgent(t *testing.T) {
 
 	// A failing agent, then one that couldn't use the tools: both leave the source waiting.
 	useAgent(t, "exit 3")
-	_, answer, _ := startCLI(t, "pull", "one", "--wiki", dir)
+	_, answer, _ := startCLI(t, "pull", "sum-one", "--wiki", dir)
 	answer("1 source needs the agent", "")
 	answer("exit status 3", "")
 	useAgent(t, "echo not allowed")
-	_, answer, _ = startCLI(t, "pull", "one", "--wiki", dir)
+	_, answer, _ = startCLI(t, "pull", "sum-one", "--wiki", dir)
 	answer("1 source needs the agent", "")
 	answer("mcp__docs__search", "")
 	clean(t, dir)
@@ -90,7 +90,7 @@ func TestDetectedAgentIsConfirmedOnceAndSaved(t *testing.T) {
 	installFixture(t)
 	dir := newWiki(t, "w")
 	mustRun(t, "add", "fixture", "q", "--name", "one", "--wiki", dir, "--once", "--yes")
-	write(t, filepath.Join(bin, "claude"), "#!/bin/sh\ncat >/dev/null\n"+deliverScript("one"))
+	write(t, filepath.Join(bin, "claude"), "#!/bin/sh\ncat >/dev/null\n"+deliverScript("sum-one"))
 	if err := os.Chmod(filepath.Join(bin, "claude"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -107,10 +107,10 @@ func TestDetectedAgentIsConfirmedOnceAndSaved(t *testing.T) {
 	answer("--permission-mode acceptEdits", "") // the exact command is shown first
 	answer("Use this command", "y")
 	wait()
-	if got := inHead(t, dir, "raw"); got != "raw/one/doc.md\n" || !strings.Contains(savedConfig(t), "claude -p") {
+	if got := inHead(t, dir, "raw"); got != "raw/sum-one/doc.md\n" || !strings.Contains(savedConfig(t), "claude -p") {
 		t.Errorf("committed %q; config:\n%s", got, savedConfig(t))
 	}
-	screen, _, wait = startCLI(t, "pull", "one", "--wiki", dir)
+	screen, _, wait = startCLI(t, "pull", "sum-one", "--wiki", dir)
 	wait()
 	if strings.Contains(screen(), "Use this command") {
 		t.Error("asked again after saving")
@@ -167,7 +167,7 @@ func TestNoAgentIsStartedByAnAgentOrWithoutATerminal(t *testing.T) {
 	barePath(t)
 	installFixture(t)
 	dir := newWiki(t, "w")
-	doc := useAgent(t, deliverScript("one"))
+	doc := useAgent(t, deliverScript("sum-one"))
 
 	// Without a terminal, add and pull report, even with an agent configured.
 	for _, args := range [][]string{{"add", "fixture", "q", "--name", "one", "--once", "--yes"}, {"pull"}} {

@@ -3,7 +3,7 @@
 Each summary page records which of its raw files have been ingested, as an `ingested` map in its frontmatter from file path to the first 12 hex characters of the SHA-256 of the content ingested:
 
 ```yaml
-raw: raw/rfc-12
+raw: raw/sum-rfc-12
 ingested:
   rfc-12.md: 3f9c2e1a0b4d
   appendix.md: 9a1b7c44e0f2#2/5   # a split file: parts 1-2 of 5 done

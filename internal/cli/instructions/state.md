@@ -37,4 +37,6 @@ A stated claim outranks a written source, and a newer stated claim outranks an o
 ## Pages
 
 - Names are unique across the wiki, ignoring case.
+- A new page's file name is its page kind's abbreviation, a hyphen and its title, such as `ent-Payments.md`. Its heading is the title alone: `# Payments`.
+- Link to the file name and show the title: `[[ent-Payments|Payments]]`, in a `parent` too.
 - A new page needs a `description`, and a `parent` or a link from another page.

@@ -42,15 +42,15 @@ func TestWithoutATerminalNothingUnapprovedRuns(t *testing.T) {
 	up := upstream(t, "repo", map[string]string{"a.md": "a\n"})
 
 	out := mustRun(t, "add", "command", command, "--wiki", dir, "--every", "1d", "--yes", "--name", "Cmd")
-	if !strings.Contains(out, "Added Cmd without pulling it") {
+	if !strings.Contains(out, "Added sum-Cmd without pulling it") {
 		t.Errorf("add of a command:\n%s", out)
 	}
 	mustRun(t, "add", "file", "~/notes/*.md", "--wiki", dir, "--once", "--yes", "--name", "Notes")
 	mustRun(t, "add", "git", remote(up), "--wiki", dir, "--once", "--yes", "--name", "Repo")
-	if !exists(filepath.Join(dir, "raw", "repo", "a.md")) {
+	if !exists(filepath.Join(dir, "raw", "sum-repo", "a.md")) {
 		t.Error("a git source needed an approval")
 	}
-	if page := read(t, filepath.Join(dir, "summary", "Cmd.md")); strings.Contains(page, "pulled:") || !strings.Contains(page, "connector: command\n") {
+	if page := read(t, filepath.Join(dir, "summary", "sum-Cmd.md")); strings.Contains(page, "pulled:") || !strings.Contains(page, "connector: command\n") {
 		t.Errorf("summary page:\n%s", page)
 	}
 	if git(t, dir, "status", "--porcelain") != "" || commitCount(t, dir) != "4" {
@@ -58,11 +58,11 @@ func TestWithoutATerminalNothingUnapprovedRuns(t *testing.T) {
 	}
 
 	out = mustRun(t, "pull", "--wiki", dir)
-	if !strings.Contains(out, "Skipped Cmd, Notes: not approved") {
+	if !strings.Contains(out, "Skipped sum-Cmd, sum-Notes: not approved") {
 		t.Errorf("pull didn't name the skipped sources:\n%s", out)
 	}
-	out = mustRun(t, "pull", "cmd", "--wiki", dir)
-	if !strings.Contains(out, "Skipped Cmd: not approved") {
+	out = mustRun(t, "pull", "sum-cmd", "--wiki", dir)
+	if !strings.Contains(out, "Skipped sum-Cmd: not approved") {
 		t.Errorf("pull of one source didn't name it:\n%s", out)
 	}
 	for _, c := range []string{"add", "pull"} {
@@ -70,7 +70,7 @@ func TestWithoutATerminalNothingUnapprovedRuns(t *testing.T) {
 			t.Errorf("%s --approve: %v", c, err)
 		}
 	}
-	if exists(ran) || exists(filepath.Join(dir, "raw", "cmd")) || exists(filepath.Join(dir, "raw", "notes")) {
+	if exists(ran) || exists(filepath.Join(dir, "raw", "sum-cmd")) || exists(filepath.Join(dir, "raw", "sum-notes")) {
 		t.Error("an unapproved source ran")
 	}
 	if strings.Contains(userConfig(t), "approvals") {
@@ -86,7 +86,7 @@ func TestApprovalAtATerminal(t *testing.T) {
 	screen, answer, wait := startCLI(t, "add", "command", command, "--wiki", dir, "--every", "1d", "--proposed=false", "--yes", "--name", "Cmd")
 	answer(approvalPrompt, "\r")
 	wait()
-	if exists(ran) || !exists(filepath.Join(dir, "summary", "Cmd.md")) || strings.Contains(userConfig(t), "approvals") {
+	if exists(ran) || !exists(filepath.Join(dir, "summary", "sum-Cmd.md")) || strings.Contains(userConfig(t), "approvals") {
 		t.Fatalf("declining ran it, dropped it or approved it:\n%q", screen())
 	}
 	shown, _, _ := strings.Cut(screen(), approvalPrompt)
@@ -97,7 +97,7 @@ func TestApprovalAtATerminal(t *testing.T) {
 	_, answer, wait = startCLI(t, "pull", "--wiki", dir)
 	answer(approvalPrompt, "y\r")
 	wait()
-	if got := read(t, filepath.Join(dir, "raw", "cmd", "output.txt")); got != "hello\n" {
+	if got := read(t, filepath.Join(dir, "raw", "sum-cmd", "output.txt")); got != "hello\n" {
 		t.Errorf("output.txt = %q", got)
 	}
 	id := strings.Split(read(t, filepath.Join(dir, "loremd.toml")), `"`)[1]
@@ -109,13 +109,13 @@ func TestApprovalAtATerminal(t *testing.T) {
 
 	// Approved once, it runs with no terminal, and unchanged output makes no commit.
 	before := commitCount(t, dir)
-	mustRun(t, "pull", "Cmd", "--wiki", dir)
+	mustRun(t, "pull", "sum-Cmd", "--wiki", dir)
 	if read(t, ran) != "x\nx\n" || commitCount(t, dir) != before {
 		t.Error("the approved command didn't run again, or made a commit with nothing new")
 	}
 
 	// A target edited by a teammate's push or connector needs a new approval.
-	page := filepath.Join(dir, "summary", "Cmd.md")
+	page := filepath.Join(dir, "summary", "sum-Cmd.md")
 	approved := read(t, page)
 	for _, edited := range []string{
 		strings.Replace(approved, "echo hello", "echo hullo", 1),
@@ -125,7 +125,7 @@ func TestApprovalAtATerminal(t *testing.T) {
 			t.Fatalf("nothing to edit in:\n%s", approved)
 		}
 		write(t, page, edited)
-		if out := mustRun(t, "pull", "Cmd", "--wiki", dir); !strings.Contains(out, "Skipped Cmd") {
+		if out := mustRun(t, "pull", "sum-Cmd", "--wiki", dir); !strings.Contains(out, "Skipped sum-Cmd") {
 			t.Errorf("an edited source wasn't skipped:\n%s\n%s", edited, out)
 		}
 	}
@@ -135,11 +135,11 @@ func TestApprovalAtATerminal(t *testing.T) {
 
 	// So does a target changed with sources edit, until it's changed back.
 	write(t, page, approved)
-	mustRun(t, "sources", "edit", "Cmd", "--target", "echo again >> ran", "--wiki", dir)
-	if out := mustRun(t, "pull", "Cmd", "--wiki", dir); !strings.Contains(out, "Skipped Cmd") || read(t, ran) != "x\nx\n" {
+	mustRun(t, "sources", "edit", "sum-Cmd", "--target", "echo again >> ran", "--wiki", dir)
+	if out := mustRun(t, "pull", "sum-Cmd", "--wiki", dir); !strings.Contains(out, "Skipped sum-Cmd") || read(t, ran) != "x\nx\n" {
 		t.Errorf("a target changed with sources edit ran unapproved:\n%s", out)
 	}
-	mustRun(t, "sources", "edit", "Cmd", "--target", command, "--wiki", dir)
+	mustRun(t, "sources", "edit", "sum-Cmd", "--target", command, "--wiki", dir)
 
 	// The same command in another wiki needs its own approval.
 	other := newWiki(t, "other")
@@ -165,7 +165,7 @@ func TestApprovalShowsTheExpandedPathAndHiddenCharacters(t *testing.T) {
 	if !strings.Contains(screen(), "  "+home+"/notes/*.md") {
 		t.Errorf("no expanded path:\n%q", screen())
 	}
-	if read(t, filepath.Join(dir, "raw", "notes", "a.md")) != "alpha\n" {
+	if read(t, filepath.Join(dir, "raw", "sum-notes", "a.md")) != "alpha\n" {
 		t.Error("the file wasn't pulled")
 	}
 
@@ -173,13 +173,13 @@ func TestApprovalShowsTheExpandedPathAndHiddenCharacters(t *testing.T) {
 	if err := os.Remove(filepath.Join(home, "notes", "a.md")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := run(t, "pull", "notes", "--wiki", dir); err == nil || !exists(filepath.Join(dir, "raw", "notes", "a.md")) {
+	if _, err := run(t, "pull", "sum-notes", "--wiki", dir); err == nil || !exists(filepath.Join(dir, "raw", "sum-notes", "a.md")) {
 		t.Errorf("want a failure that keeps the raw file, got %v", err)
 	}
 
 	// A pushed target can't hide part of itself with an escape sequence.
-	write(t, filepath.Join(dir, "summary", "Sly.md"), "---\nkind: summary\nconnector: command\ntarget: \"echo evil\\e[2K\\recho ok\"\ninterval: once\nproposed: false\nraw: raw/sly\ningested: {}\n---\n")
-	screen, answer, wait = startCLI(t, "pull", "Sly", "--wiki", dir)
+	write(t, filepath.Join(dir, "summary", "sum-Sly.md"), "---\nkind: summary\nconnector: command\ntarget: \"echo evil\\e[2K\\recho ok\"\ninterval: once\nproposed: false\nraw: raw/sum-sly\ningested: {}\n---\n")
+	screen, answer, wait = startCLI(t, "pull", "sum-Sly", "--wiki", dir)
 	answer(approvalPrompt, "\r")
 	wait()
 	if !strings.Contains(screen(), `"echo evil\x1b[2K\recho ok"`) {
@@ -197,11 +197,11 @@ func TestAFailingCommandKeepsItsLastContent(t *testing.T) {
 	if err := os.Remove(filepath.Join(home, "in")); err != nil {
 		t.Fatal(err)
 	}
-	out, err := run(t, "pull", "Cmd", "--wiki", dir)
+	out, err := run(t, "pull", "sum-Cmd", "--wiki", dir)
 	if err == nil || !strings.Contains(out, "exit status 3") || !strings.Contains(out, "broke") {
 		t.Errorf("want a failure with the command's error, got %v:\n%s", err, out)
 	}
-	if read(t, filepath.Join(dir, "raw", "cmd", "output.txt")) != "one\n" || git(t, dir, "status", "--porcelain") != "" {
+	if read(t, filepath.Join(dir, "raw", "sum-cmd", "output.txt")) != "one\n" || git(t, dir, "status", "--porcelain") != "" {
 		t.Error("a failed command changed the wiki")
 	}
 }
@@ -215,10 +215,10 @@ func TestApprovalSurvivesTheSummaryPage(t *testing.T) {
 	_, answer, wait := startCLI(t, "add", "command", command, "--wiki", dir, "--once", "--proposed=false", "--yes", "--name", "Cmd")
 	answer(approvalPrompt, "y\r")
 	wait()
-	if out := mustRun(t, "pull", "Cmd", "--wiki", dir); strings.Contains(out, "Skipped") {
-		t.Errorf("the approval was lost:\n%s\n%s", out, read(t, filepath.Join(dir, "summary", "Cmd.md")))
+	if out := mustRun(t, "pull", "sum-Cmd", "--wiki", dir); strings.Contains(out, "Skipped") {
+		t.Errorf("the approval was lost:\n%s\n%s", out, read(t, filepath.Join(dir, "summary", "sum-Cmd.md")))
 	}
-	if got := read(t, filepath.Join(dir, "raw", "cmd", "output.txt")); got != "a: b c\n- é\n" {
+	if got := read(t, filepath.Join(dir, "raw", "sum-cmd", "output.txt")); got != "a: b c\n- é\n" {
 		t.Errorf("output.txt = %q", got)
 	}
 }
@@ -243,14 +243,14 @@ func TestALocalCheckoutNeedsApprovalAndCanTrackABranch(t *testing.T) {
 		{"Dev", foo + "#dev//docs", "dev\n", []string{"--track", "--branch", "dev"}},
 	} {
 		out := mustRun(t, append([]string{"add", "git", foo + "//docs", "--wiki", dir, "--once", "--yes", "--name", tc.name}, tc.flags...)...)
-		raw := filepath.Join(dir, "raw", strings.ToLower(tc.name), "a.md")
+		raw := filepath.Join(dir, "raw", "sum-"+strings.ToLower(tc.name), "a.md")
 		if !strings.Contains(out, "without pulling it") || exists(raw) {
 			t.Errorf("%s was pulled unapproved:\n%s", tc.name, out)
 		}
-		if page := read(t, filepath.Join(dir, "summary", tc.name+".md")); !strings.Contains(page, tc.target) {
+		if page := read(t, filepath.Join(dir, "summary", "sum-"+tc.name+".md")); !strings.Contains(page, tc.target) {
 			t.Errorf("%s: no target %s in\n%s", tc.name, tc.target, page)
 		}
-		_, answer, wait := startCLI(t, "pull", tc.name, "--wiki", dir)
+		_, answer, wait := startCLI(t, "pull", "sum-"+tc.name, "--wiki", dir)
 		answer(approvalPrompt, "y\r")
 		wait()
 		if got := read(t, raw); got != tc.want {
@@ -290,7 +290,7 @@ func TestAddAsksWhichBranchOfACheckoutToTrack(t *testing.T) {
 			answer(approvalPrompt, "y\r")
 		}
 		wait()
-		if got := read(t, filepath.Join(dir, "raw", strings.ToLower(tc.name), "a.md")); got != tc.want {
+		if got := read(t, filepath.Join(dir, "raw", "sum-"+strings.ToLower(tc.name), "a.md")); got != tc.want {
 			t.Errorf("%s pulled %q, want %q", tc.name, got, tc.want)
 		}
 		if tc.typed == "" && strings.Contains(screen(), prompt) {

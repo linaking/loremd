@@ -26,27 +26,29 @@ func lint(t *testing.T, w *wiki.Wiki) string {
 func TestLintReportsEachProblemWithFileAndLine(t *testing.T) {
 	w := testWiki(t)
 	pages := map[string]string{
-		"summary/RFC 12.md": "---\nkind: summary\nproposed: true\n---\n\n# RFC 12\n\nProposes backoff.[^1]\n\n[^1]: [[RFC 12]]\n",
+		"summary/sum-RFC 12.md": "---\nkind: summary\nproposed: true\n---\n\n# RFC 12\n\nProposes backoff.[^1]\n\n[^1]: [[sum-RFC 12|RFC 12]]\n",
 		// run.md was deleted upstream and is pending, so citing it is fine.
-		"summary/Ops runbook.md": "---\nkind: summary\nproposed: false\nraw: raw/ops-runbook\ningested:\n  run.md: 3f9c2e1a0b4d\n---\n",
+		"summary/sum-Ops runbook.md": "---\nkind: summary\nproposed: false\nraw: raw/ops-runbook\ningested:\n  run.md: 3f9c2e1a0b4d\n---\n",
 		// A clean page: every kind of claim cited, every citation form accepted.
-		"entity/Payments.md": `---
+		"entity/ent-Payments.md": `---
 kind: entity
 description: Moves money.
 ---
 
 # Payments
 
-The service retries failed jobs three times.[^1] See [[ledger|the ledger]].
+The service retries failed jobs three times.[^1] See [[ent-ledger|the ledger]].
 
 - Runs in ` + "`us-east-1`" + `.[^2]
 - [x] Settle the retry count
-- [[Ledger#History]]
+- [[ent-Ledger#History|Ledger]]
 - ![[diagram.png]]
 
 | Field | Value |
 |---|---|
 | Region | us-east-1 [^3] |
+| Store | [[ent-Ledger\|Ledger]] [^3] |
+| [[ent-Ledger\|Ledger]] | [[sum-RFC 12|RFC 12]] |
 
 ` + "```" + `
 not a claim, nor a link: [[Nowhere]]
@@ -56,14 +58,14 @@ not a claim, nor a link: [[Nowhere]]
 
 Retries will back off exponentially.[^4]
 
-[^1]: [[Ops runbook]], raw/ops-runbook/run.md:90 (inferred)
+[^1]: [[sum-Ops runbook|Ops runbook]], raw/ops-runbook/run.md:90 (inferred)
 [^2]: Stated by Ada Lovelace <ada@example.com>, 2026-12-18 (uncertain)
-[^3]: [[folder/ops runbook]] (ambiguous)
-[^4]: [[RFC 12]]
+[^3]: [[folder/sum-ops runbook|runbook]] (ambiguous)
+[^4]: [[sum-RFC 12|RFC 12]]
 `,
-		"entity/Ledger.md": `---
+		"entity/ent-Ledger.md": `---
 kind: entity
-parent: "[[Payments]]"
+parent: "[[ent-Payments|Payments]]"
 ---
 
 Uncited claim
@@ -91,37 +93,38 @@ Broken [[No such page]].[^5]
 
 Fine here.[^1]
 
-[^1]: [[RFC 12]]
-[^2]: [[Payments]]
+[^1]: [[sum-RFC 12|RFC 12]]
+[^2]: [[ent-Payments|Payments]]
 [^3]: RFC 12 says so
 [^4]: Stated by Ada <ada@example.com>, 2026-13-45
 [^5]: Stated by Ada <ada@example.com>, 2026-12-18
 `,
-		"concept/payments.md": "---\nkind: concept\n---\n",
-		"Orphan.md":           "---\nkind: concept\n---\n",
-		"Gone parent.md":      "---\nkind: concept\nparent: \"[[Gone]]\"\n---\n",
-		"Unquoted.md":         "---\nkind: concept\nparent: [[Payments]]\n---\n",
+		"concept/ent-payments.md": "---\nkind: concept\n---\n",
+		"con-Orphan.md":           "---\nkind: concept\n---\n",
+		"con-Gone parent.md":      "---\nkind: concept\nparent: \"[[Gone]]\"\n---\n",
+		"con-Unquoted.md":         "---\nkind: concept\nparent: [[ent-Payments|Payments]]\n---\n",
 	}
 	for name, content := range pages {
 		put(t, filepath.Join(w.Root, name), content)
 	}
 
-	want := `Gone parent.md:1: orphan page: no other page links to [[Gone parent]] and it has no parent
-Gone parent.md:3: missing parent [[Gone]]: no page has that name
-Orphan.md:1: orphan page: no other page links to [[Orphan]] and it has no parent
-Unquoted.md:1: orphan page: no other page links to [[Unquoted]] and it has no parent
-Unquoted.md:3: parent must be a quoted wikilink, like parent: "[[Payments]]"
-concept/payments.md:1: page name "payments" clashes, ignoring case, with entity/Payments.md
-entity/Ledger.md:6: claim has no footnote
-entity/Ledger.md:9: claim has no footnote
-entity/Ledger.md:13: claim has no footnote
-entity/Ledger.md:15: footnote [^9] has no definition
-entity/Ledger.md:17: claim cites proposed source [[RFC 12]] outside the page's ## Proposed section
-entity/Ledger.md:25: broken link [[No such page]]: no page has that name
-entity/Ledger.md:32: footnote [^2] cites [[Payments]], which isn't a summary page
-entity/Ledger.md:33: footnote [^3] isn't a citation: want "[[Summary page]]" with an optional ", raw/<file>:<line>", or "Stated by Name <email>, YYYY-MM-DD", then an optional (inferred), (ambiguous) or (uncertain)
-entity/Ledger.md:34: footnote [^4]: 2026-13-45 isn't a date
-entity/Payments.md:1: page name "Payments" clashes, ignoring case, with concept/payments.md
+	want := `con-Gone parent.md:1: orphan page: no other page links to [[con-Gone parent]] and it has no parent
+con-Gone parent.md:3: missing parent [[Gone]]: no page has that name
+con-Orphan.md:1: orphan page: no other page links to [[con-Orphan]] and it has no parent
+con-Unquoted.md:1: orphan page: no other page links to [[con-Unquoted]] and it has no parent
+con-Unquoted.md:3: parent must be a quoted wikilink, like parent: "[[ent-Payments|Payments]]"
+concept/ent-payments.md:1: page name "ent-payments" clashes, ignoring case, with entity/ent-Payments.md
+concept/ent-payments.md:1: page name "ent-payments" must be "con-" and then a title, since its page kind is concept
+entity/ent-Ledger.md:6: claim has no footnote
+entity/ent-Ledger.md:9: claim has no footnote
+entity/ent-Ledger.md:13: claim has no footnote
+entity/ent-Ledger.md:15: footnote [^9] has no definition
+entity/ent-Ledger.md:17: claim cites proposed source [[sum-RFC 12]] outside the page's ## Proposed section
+entity/ent-Ledger.md:25: broken link [[No such page]]: no page has that name
+entity/ent-Ledger.md:32: footnote [^2] cites [[ent-Payments]], which isn't a summary page
+entity/ent-Ledger.md:33: footnote [^3] isn't a citation: want "[[sum-Title|Title]]" with an optional ", raw/<file>:<line>", or "Stated by Name <email>, YYYY-MM-DD", then an optional (inferred), (ambiguous) or (uncertain)
+entity/ent-Ledger.md:34: footnote [^4]: 2026-13-45 isn't a date
+entity/ent-Payments.md:1: page name "ent-Payments" clashes, ignoring case, with concept/ent-payments.md
 `
 	got := lint(t, w)
 	if got != want {
@@ -138,8 +141,8 @@ func TestLintCitationCoverage(t *testing.T) {
 	w := testWiki(t)
 	pages := map[string]string{
 		// A summary page's source covers it, but a footnote on it is still checked.
-		"summary/RFC 12.md": "---\nkind: summary\nproposed: false\n---\n\n# RFC 12\n\nProposes backoff.\n\n- Three retries\n\nBroken.[^9]\n",
-		"entity/Payments.md": `---
+		"summary/sum-RFC 12.md": "---\nkind: summary\nproposed: false\n---\n\n# RFC 12\n\nProposes backoff.\n\n- Three retries\n\nBroken.[^9]\n",
+		"entity/ent-Payments.md": `---
 kind: entity
 ---
 
@@ -182,22 +185,22 @@ Uncited, in between.
 
 - below the uncited paragraph
 
-[^1]: [[RFC 12]]
+[^1]: [[sum-RFC 12|RFC 12]]
 `,
 	}
 	for name, content := range pages {
 		put(t, filepath.Join(w.Root, name), content)
 	}
-	want := `entity/Payments.md:1: orphan page: no other page links to [[Payments]] and it has no parent
-entity/Payments.md:7: claim has no footnote
-entity/Payments.md:20: claim has no footnote
-entity/Payments.md:22: claim has no footnote
-entity/Payments.md:26: claim has no footnote
-entity/Payments.md:31: claim has no footnote
-entity/Payments.md:36: claim has no footnote
-entity/Payments.md:40: claim has no footnote
-entity/Payments.md:42: claim has no footnote
-summary/RFC 12.md:12: footnote [^9] has no definition
+	want := `entity/ent-Payments.md:1: orphan page: no other page links to [[ent-Payments]] and it has no parent
+entity/ent-Payments.md:7: claim has no footnote
+entity/ent-Payments.md:20: claim has no footnote
+entity/ent-Payments.md:22: claim has no footnote
+entity/ent-Payments.md:26: claim has no footnote
+entity/ent-Payments.md:31: claim has no footnote
+entity/ent-Payments.md:36: claim has no footnote
+entity/ent-Payments.md:40: claim has no footnote
+entity/ent-Payments.md:42: claim has no footnote
+summary/sum-RFC 12.md:12: footnote [^9] has no definition
 `
 	if got := lint(t, w); got != want {
 		t.Errorf("lint:\n%s\nwant:\n%s", got, want)
@@ -206,7 +209,7 @@ summary/RFC 12.md:12: footnote [^9] has no definition
 
 func TestKnownUncitedClaims(t *testing.T) {
 	w := testWiki(t)
-	page := filepath.Join(w.Root, "Payments.md")
+	page := filepath.Join(w.Root, "ovr-Payments.md")
 	put(t, page, "---\nkind: overview\n---\n\nSame text.\n\nSame text.\n\nOther text.\n")
 	n, err := w.RecordUncited()
 	if err != nil || n != 3 {
@@ -217,10 +220,10 @@ func TestKnownUncitedClaims(t *testing.T) {
 	if _, err := w.RecordUncited(); err == nil || get(t, file) != recorded {
 		t.Fatalf("a second RecordUncited succeeded or changed the file: %v", err)
 	}
-	want := `Payments.md:1: orphan page: no other page links to [[Payments]] and it has no parent
-Payments.md:5: known uncited claim
-Payments.md:7: known uncited claim
-Payments.md:9: known uncited claim
+	want := `ovr-Payments.md:1: orphan page: no other page links to [[ovr-Payments]] and it has no parent
+ovr-Payments.md:5: known uncited claim
+ovr-Payments.md:7: known uncited claim
+ovr-Payments.md:9: known uncited claim
 `
 	if got := lint(t, w); got != want {
 		t.Errorf("lint:\n%s\nwant:\n%s", got, want)
@@ -228,11 +231,11 @@ Payments.md:9: known uncited claim
 
 	// Rewrapping isn't editing; a new copy of a recorded claim, or an edit, needs a citation.
 	put(t, page, "---\nkind: overview\n---\n\nSame\ntext.\n\nSame text.\n\nSame text.\n\nOther text, edited.\n")
-	want = `Payments.md:1: orphan page: no other page links to [[Payments]] and it has no parent
-Payments.md:10: claim has no footnote
-Payments.md:12: claim has no footnote
-Payments.md:5: known uncited claim
-Payments.md:8: known uncited claim
+	want = `ovr-Payments.md:1: orphan page: no other page links to [[ovr-Payments]] and it has no parent
+ovr-Payments.md:10: claim has no footnote
+ovr-Payments.md:12: claim has no footnote
+ovr-Payments.md:5: known uncited claim
+ovr-Payments.md:8: known uncited claim
 `
 	if got := lint(t, w); got != want {
 		t.Errorf("lint:\n%s\nwant:\n%s", got, want)
@@ -247,7 +250,7 @@ Payments.md:8: known uncited claim
 	if err := w.PruneUncited(known); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Count(get(t, file), " Payments\n"); got != 1 {
+	if got := strings.Count(get(t, file), " ovr-Payments\n"); got != 1 {
 		t.Errorf("want 1 entry left, got %d:\n%s", got, get(t, file))
 	}
 	put(t, page, "---\nkind: overview\n---\n")

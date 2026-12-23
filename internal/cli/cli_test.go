@@ -112,6 +112,30 @@ func TestInitCreatesWikiAndFirstCommit(t *testing.T) {
 	}
 }
 
+func TestPageKindsNeedAUsableAbbreviation(t *testing.T) {
+	env(t)
+	dir := newWiki(t, "w")
+	config := filepath.Join(dir, "loremd.toml")
+	good := read(t, config)
+	const ent = "abbreviation = \"ent\"\n"
+	for _, tc := range []struct{ old, new, want string }{
+		{ent, "", `page kind "entity" has no abbreviation`},
+		{ent, "abbreviation = \"e/t\"\n", `can't have the abbreviation "e/t"`},
+		{ent, "abbreviation = \"e-t\"\n", `can't have the abbreviation "e-t"`},
+		{ent, "abbreviation = \" \"\n", `can't have the abbreviation " "`},
+		{ent, "abbreviation = \"ent \"\n", `can't have the abbreviation "ent "`},
+		{`name = "summary"`, `name = "source"`, `no page kind "summary"`},
+	} {
+		if !strings.Contains(good, tc.old) {
+			t.Fatalf("no %q in:\n%s", tc.old, good)
+		}
+		write(t, config, strings.Replace(good, tc.old, tc.new, 1))
+		if out, err := run(t, "schema", "--wiki", dir); err == nil || !strings.Contains(out, tc.want) {
+			t.Errorf("%q: want %q, got %v:\n%s", tc.new, tc.want, err, out)
+		}
+	}
+}
+
 func TestInitRefusesExistingWiki(t *testing.T) {
 	env(t)
 	dir := newWiki(t, "payments")
@@ -153,7 +177,7 @@ func TestSchemaPrintsKindsAndRules(t *testing.T) {
 	env(t)
 	dir := markedWiki(t, "payments")
 	out := mustRun(t, "schema", "--wiki", dir)
-	for _, want := range []string{"- entity: ", "- summary: Built in.", "marker: payments"} {
+	for _, want := range []string{"- entity (ent): ", "- summary (sum): Built in.", "marker: payments"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("schema output missing %q:\n%s", want, out)
 		}
@@ -256,10 +280,10 @@ func commitCount(t *testing.T, dir string) string {
 func TestCommitHandEditsFromOutsideTheWiki(t *testing.T) {
 	env(t)
 	dir := newWiki(t, "payments")
-	write(t, filepath.Join(dir, "entity", "Ledger.md"), "---\nkind: entity\ndescription: The double-entry store.\n---\n\n- [[idempotency]]\n- [[Loose]]\n")
-	write(t, filepath.Join(dir, "concept", "idempotency.md"), "---\nkind: concept\ndescription: Retries are safe.\nparent: \"[[Ledger]]\"\n---\n")
-	write(t, filepath.Join(dir, "Loose.md"), "No frontmatter, just [[Ledger]].[^1]\n\n[^1]: Stated by Ada Lovelace <ada@example.com>, 2026-12-18\n")
-	write(t, filepath.Join(dir, "raw", "rfc", "notes.md"), "---\nkind: entity\n---\nraw is not a page\n")
+	write(t, filepath.Join(dir, "entity", "ent-Ledger.md"), "---\nkind: entity\ndescription: The double-entry store.\n---\n\n- [[con-idempotency|idempotency]]\n- [[Loose]]\n")
+	write(t, filepath.Join(dir, "concept", "con-idempotency.md"), "---\nkind: concept\ndescription: Retries are safe.\nparent: \"[[ent-Ledger|Ledger]]\"\n---\n")
+	write(t, filepath.Join(dir, "Loose.md"), "No frontmatter, just [[ent-Ledger|Ledger]].[^1]\n\n[^1]: Stated by Ada Lovelace <ada@example.com>, 2026-12-18\n")
+	write(t, filepath.Join(dir, "raw", "sum-rfc", "notes.md"), "---\nkind: entity\n---\nraw is not a page\n")
 	git(t, dir, "add", "raw")
 	git(t, dir, "commit", "-qm", "as a pull would")
 
@@ -269,11 +293,11 @@ func TestCommitHandEditsFromOutsideTheWiki(t *testing.T) {
 
 ## entity
 
-- [[Ledger]]: The double-entry store.
+- [[ent-Ledger|Ledger]]: The double-entry store.
 
 ## concept
 
-- [[idempotency]]: Retries are safe.
+- [[con-idempotency|idempotency]]: Retries are safe.
 
 ## (no page kind)
 
@@ -283,7 +307,7 @@ func TestCommitHandEditsFromOutsideTheWiki(t *testing.T) {
 		t.Errorf("index.md:\n%s\nwant:\n%s", got, wantIndex)
 	}
 	log := read(t, filepath.Join(dir, "log.md"))
-	for _, want := range []string{"] edit | hand edits\n", "- created [[Ledger]]\n", "- created [[idempotency]]\n", "- created [[Loose]]\n"} {
+	for _, want := range []string{"] edit | hand edits\n", "- created [[ent-Ledger|Ledger]]\n", "- created [[con-idempotency|idempotency]]\n", "- created [[Loose]]\n"} {
 		if !strings.Contains(log, want) {
 			t.Errorf("log.md missing %q:\n%s", want, log)
 		}
@@ -304,13 +328,13 @@ func TestCommitHandEditsFromOutsideTheWiki(t *testing.T) {
 		t.Errorf("unchanged wiki committed (%s commits):\n%s", commitCount(t, dir), out)
 	}
 
-	write(t, filepath.Join(dir, "entity", "Ledger.md"), "---\nkind: entity\ndescription: Changed.\n---\n")
+	write(t, filepath.Join(dir, "entity", "ent-Ledger.md"), "---\nkind: entity\ndescription: Changed.\n---\n")
 	if err := os.Remove(filepath.Join(dir, "Loose.md")); err != nil {
 		t.Fatal(err)
 	}
 	mustRun(t, "commit", "--wiki", dir)
 	log = read(t, filepath.Join(dir, "log.md"))
-	if !strings.Contains(log, "- deleted [[Loose]]\n") || !strings.Contains(log, "- updated [[Ledger]]\n") {
+	if !strings.Contains(log, "- deleted [[Loose]]\n") || !strings.Contains(log, "- updated [[ent-Ledger|Ledger]]\n") {
 		t.Errorf("log.md missing update/delete:\n%s", log)
 	}
 }
@@ -342,13 +366,13 @@ func TestCommitFailsFastOnAnotherHoldersLock(t *testing.T) {
 func TestCommitAcceptsFrontmatterEdgeCases(t *testing.T) {
 	env(t)
 	dir := newWiki(t, "payments")
-	write(t, filepath.Join(dir, "NoNewline.md"), "---\nkind: concept\ndescription: Ends at the fence.\nparent: \"[[Empty]]\"\n---")
-	write(t, filepath.Join(dir, "Empty.md"), "---\n---\n[[NoNewline]]\n")
+	write(t, filepath.Join(dir, "con-NoNewline.md"), "---\nkind: concept\ndescription: Ends at the fence.\nparent: \"[[Empty]]\"\n---")
+	write(t, filepath.Join(dir, "Empty.md"), "---\n---\n[[con-NoNewline]]\n")
 	write(t, filepath.Join(dir, "notes", ".drafts", "Hidden.md"), "draft\n")
 
 	mustRun(t, "commit", "--wiki", dir)
 	index := read(t, filepath.Join(dir, "index.md"))
-	if !strings.Contains(index, "- [[NoNewline]]: Ends at the fence.") || !strings.Contains(index, "- [[Empty]]") {
+	if !strings.Contains(index, "- [[con-NoNewline|NoNewline]]: Ends at the fence.") || !strings.Contains(index, "- [[Empty]]") {
 		t.Errorf("index.md:\n%s", index)
 	}
 	if log := read(t, filepath.Join(dir, "log.md")); strings.Contains(log, "Hidden") {
@@ -399,14 +423,14 @@ func TestCommitRefusesWhenLintFailsAndLeavesEdits(t *testing.T) {
 	env(t)
 	dir := newWiki(t, "payments")
 	page := "---\nkind: entity\n---\n\nAn uncited claim.\n"
-	write(t, filepath.Join(dir, "entity", "Ledger.md"), page)
+	write(t, filepath.Join(dir, "entity", "ent-Ledger.md"), page)
 	index := read(t, filepath.Join(dir, "index.md"))
 
 	out, err := run(t, "commit", "--wiki", dir)
-	if err == nil || !strings.Contains(out, "entity/Ledger.md:5: claim has no footnote") || !strings.Contains(out, "nothing committed") {
+	if err == nil || !strings.Contains(out, "entity/ent-Ledger.md:5: claim has no footnote") || !strings.Contains(out, "nothing committed") {
 		t.Fatalf("want lint problems and a refusal, got %v:\n%s", err, out)
 	}
-	if commitCount(t, dir) != "1" || read(t, filepath.Join(dir, "entity", "Ledger.md")) != page || read(t, filepath.Join(dir, "index.md")) != index {
+	if commitCount(t, dir) != "1" || read(t, filepath.Join(dir, "entity", "ent-Ledger.md")) != page || read(t, filepath.Join(dir, "index.md")) != index {
 		t.Error("a failed lint committed or touched the wiki")
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".loremd", "lock")); !os.IsNotExist(err) {
@@ -420,9 +444,9 @@ func TestCommitRefusesWhenLintFailsAndLeavesEdits(t *testing.T) {
 func TestKnownUncitedClaimsLetCommitThrough(t *testing.T) {
 	env(t)
 	dir := newWiki(t, "payments")
-	ledger := filepath.Join(dir, "Ledger.md")
-	write(t, filepath.Join(dir, "Entry.md"), "---\nkind: concept\nparent: \"[[Ledger]]\"\n---\n")
-	write(t, ledger, "---\nkind: overview\n---\n\nOld claim one.\n\nOld claim two.\n\n[[Ledger]]\n")
+	ledger := filepath.Join(dir, "ovr-Ledger.md")
+	write(t, filepath.Join(dir, "con-Entry.md"), "---\nkind: concept\nparent: \"[[ovr-Ledger|Ledger]]\"\n---\n")
+	write(t, ledger, "---\nkind: overview\n---\n\nOld claim one.\n\nOld claim two.\n\n[[ovr-Ledger|Ledger]]\n")
 	if _, err := run(t, "commit", "--wiki", dir); err == nil {
 		t.Fatal("committed uncited claims")
 	}
@@ -439,27 +463,27 @@ func TestKnownUncitedClaimsLetCommitThrough(t *testing.T) {
 	if !strings.Contains(out, "2 known uncited claim(s) remain") {
 		t.Errorf("lint doesn't say how many remain:\n%s", out)
 	}
-	if out := mustRun(t, "lint", "--wiki", dir, "--uncited"); !strings.Contains(out, "Ledger.md:5: known uncited claim") {
+	if out := mustRun(t, "lint", "--wiki", dir, "--uncited"); !strings.Contains(out, "ovr-Ledger.md:5: known uncited claim") {
 		t.Errorf("--uncited doesn't list them:\n%s", out)
 	}
 
 	// A new uncited claim fails commit; citing one recorded claim drops its entry.
-	write(t, ledger, "---\nkind: overview\n---\n\nOld claim one.\n\nOld claim two.[^1]\n\nNew claim.\n\n[[Ledger]]\n\n[^1]: Stated by Ada Lovelace <ada@example.com>, 2026-12-18\n")
-	if out, err := run(t, "commit", "--wiki", dir); err == nil || !strings.Contains(out, "Ledger.md:9: claim has no footnote") {
+	write(t, ledger, "---\nkind: overview\n---\n\nOld claim one.\n\nOld claim two.[^1]\n\nNew claim.\n\n[[ovr-Ledger|Ledger]]\n\n[^1]: Stated by Ada Lovelace <ada@example.com>, 2026-12-18\n")
+	if out, err := run(t, "commit", "--wiki", dir); err == nil || !strings.Contains(out, "ovr-Ledger.md:9: claim has no footnote") {
 		t.Fatalf("want the new claim refused, got %v:\n%s", err, out)
 	}
-	write(t, ledger, "---\nkind: overview\n---\n\nOld claim one.\n\nOld claim two.[^1]\n\n[[Ledger]]\n\n[^1]: Stated by Ada Lovelace <ada@example.com>, 2026-12-18\n")
+	write(t, ledger, "---\nkind: overview\n---\n\nOld claim one.\n\nOld claim two.[^1]\n\n[[ovr-Ledger|Ledger]]\n\n[^1]: Stated by Ada Lovelace <ada@example.com>, 2026-12-18\n")
 	mustRun(t, "commit", "--wiki", dir)
-	if got := strings.Count(read(t, file), " Ledger\n"); got != 1 || git(t, dir, "status", "--porcelain") != "" {
+	if got := strings.Count(read(t, file), " ovr-Ledger\n"); got != 1 || git(t, dir, "status", "--porcelain") != "" {
 		t.Errorf("want 1 entry left and a clean tree, got %d:\n%s", got, read(t, file))
 	}
 
 	// Editing the last recorded claim fails commit; deleting it removes the file.
-	write(t, ledger, "---\nkind: overview\n---\n\nOld claim one, edited.\n\n[[Ledger]]\n")
-	if out, err := run(t, "commit", "--wiki", dir); err == nil || !strings.Contains(out, "Ledger.md:5: claim has no footnote") {
+	write(t, ledger, "---\nkind: overview\n---\n\nOld claim one, edited.\n\n[[ovr-Ledger|Ledger]]\n")
+	if out, err := run(t, "commit", "--wiki", dir); err == nil || !strings.Contains(out, "ovr-Ledger.md:5: claim has no footnote") {
 		t.Fatalf("want the edited claim refused, got %v:\n%s", err, out)
 	}
-	write(t, ledger, "---\nkind: overview\n---\n\n[[Ledger]]\n")
+	write(t, ledger, "---\nkind: overview\n---\n\n[[ovr-Ledger|Ledger]]\n")
 	mustRun(t, "commit", "--wiki", dir)
 	if _, err := os.Stat(file); !os.IsNotExist(err) || git(t, dir, "status", "--porcelain") != "" {
 		t.Errorf("want uncited.txt gone and a clean tree: %v\n%s", err, git(t, dir, "status", "--porcelain"))
@@ -469,15 +493,15 @@ func TestKnownUncitedClaimsLetCommitThrough(t *testing.T) {
 func TestMovingAPageToAnotherFolderBreaksNothing(t *testing.T) {
 	env(t)
 	dir := newWiki(t, "payments")
-	write(t, filepath.Join(dir, "summary", "RFC 12.md"), "---\nkind: summary\n---\n")
-	write(t, filepath.Join(dir, "entity", "Payments.md"), "---\nkind: entity\n---\n\nPayments use the [[ledger]].[^1]\n\n[^1]: [[RFC 12]]\n")
-	write(t, filepath.Join(dir, "entity", "Ledger.md"), "---\nkind: entity\nparent: \"[[Payments]]\"\n---\n")
+	write(t, filepath.Join(dir, "summary", "sum-RFC 12.md"), "---\nkind: summary\n---\n")
+	write(t, filepath.Join(dir, "entity", "ent-Payments.md"), "---\nkind: entity\n---\n\nPayments use the [[ent-ledger|ledger]].[^1]\n\n[^1]: [[sum-RFC 12|RFC 12]]\n")
+	write(t, filepath.Join(dir, "entity", "ent-Ledger.md"), "---\nkind: entity\nparent: \"[[ent-Payments|Payments]]\"\n---\n")
 	mustRun(t, "commit", "--wiki", dir)
 
 	if err := os.MkdirAll(filepath.Join(dir, "money", "core"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"entity/Ledger.md", "summary/RFC 12.md"} {
+	for _, f := range []string{"entity/ent-Ledger.md", "summary/sum-RFC 12.md"} {
 		if err := os.Rename(filepath.Join(dir, f), filepath.Join(dir, "money", "core", filepath.Base(f))); err != nil {
 			t.Fatal(err)
 		}
@@ -492,8 +516,8 @@ func TestMovingAPageToAnotherFolderBreaksNothing(t *testing.T) {
 func todoWiki(t *testing.T) string {
 	t.Helper()
 	dir := newWiki(t, "payments")
-	write(t, filepath.Join(dir, "entity", "Ledger.md"), "---\nkind: entity\n---\n\n- [[Payments]]\n\n- [ ] Pull the docs for settlement\n- [x] Already done\n\n```\n- [ ] in a code block\n```\n")
-	write(t, filepath.Join(dir, "entity", "Payments.md"), "---\nkind: entity\n---\n\n- [[Ledger]]\n\n## Conflicts\n\n- [ ] Conflict: [[Ledger]] says X; [[Payments]] says Y\n")
+	write(t, filepath.Join(dir, "entity", "ent-Ledger.md"), "---\nkind: entity\n---\n\n- [[ent-Payments|Payments]]\n\n- [ ] Pull the docs for settlement\n- [x] Already done\n\n```\n- [ ] in a code block\n```\n")
+	write(t, filepath.Join(dir, "entity", "ent-Payments.md"), "---\nkind: entity\n---\n\n- [[ent-Ledger|Ledger]]\n\n## Conflicts\n\n- [ ] Conflict: [[ent-Ledger|Ledger]] says X; [[ent-Payments|Payments]] says Y\n")
 	mustRun(t, "commit", "--wiki", dir)
 	return dir
 }
@@ -501,7 +525,7 @@ func todoWiki(t *testing.T) string {
 func TestTodoListsOpenTodosFromOutsideTheWiki(t *testing.T) {
 	env(t)
 	dir := todoWiki(t)
-	want := "entity/Ledger.md:7: Pull the docs for settlement\nentity/Payments.md:9: Conflict: [[Ledger]] says X; [[Payments]] says Y\n"
+	want := "entity/ent-Ledger.md:7: Pull the docs for settlement\nentity/ent-Payments.md:9: Conflict: [[ent-Ledger|Ledger]] says X; [[ent-Payments|Payments]] says Y\n"
 	if out := mustRun(t, "todo", "--wiki", dir); out != want {
 		t.Errorf("todo:\n%s\nwant:\n%s", out, want)
 	}
@@ -511,11 +535,11 @@ func TestTodoDoneMarksAndCommits(t *testing.T) {
 	env(t)
 	dir := todoWiki(t)
 
-	mustRun(t, "todo", "done", "entity/Ledger.md:7", "--wiki", dir)
-	if page := read(t, filepath.Join(dir, "entity", "Ledger.md")); !strings.Contains(page, "\n- [x] Pull the docs for settlement\n") {
+	mustRun(t, "todo", "done", "entity/ent-Ledger.md:7", "--wiki", dir)
+	if page := read(t, filepath.Join(dir, "entity", "ent-Ledger.md")); !strings.Contains(page, "\n- [x] Pull the docs for settlement\n") {
 		t.Errorf("not marked done:\n%s", page)
 	}
-	if log := read(t, filepath.Join(dir, "log.md")); !strings.Contains(log, "] todo | done: Pull the docs for settlement\n\n- updated [[Ledger]]\n") {
+	if log := read(t, filepath.Join(dir, "log.md")); !strings.Contains(log, "] todo | done: Pull the docs for settlement\n\n- updated [[ent-Ledger|Ledger]]\n") {
 		t.Errorf("log.md:\n%s", log)
 	}
 	if commitCount(t, dir) != "3" || git(t, dir, "status", "--porcelain") != "" {
@@ -523,12 +547,12 @@ func TestTodoDoneMarksAndCommits(t *testing.T) {
 	}
 
 	// By page name, ignoring case.
-	mustRun(t, "todo", "done", "payments:9", "--wiki", dir)
+	mustRun(t, "todo", "done", "ent-payments:9", "--wiki", dir)
 	if out := mustRun(t, "todo", "--wiki", dir); out != "No open todos.\n" {
 		t.Errorf("todo after marking both done:\n%s", out)
 	}
 
-	for _, arg := range []string{"entity/Ledger.md:7", "entity/Ledger.md:11", "Ledger", "Ledger:x"} {
+	for _, arg := range []string{"entity/ent-Ledger.md:7", "entity/ent-Ledger.md:11", "ent-Ledger", "ent-Ledger:x"} {
 		if out, err := run(t, "todo", "done", arg, "--wiki", dir); err == nil {
 			t.Errorf("todo done %s: want an error, got:\n%s", arg, out)
 		}

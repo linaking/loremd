@@ -20,7 +20,7 @@ type page struct {
 	path        string
 	PageKind    string `yaml:"kind"`
 	Description string `yaml:"description"`
-	Parent      any    `yaml:"parent"` // a string when written right: "[[Payments]]"
+	Parent      any    `yaml:"parent"` // a string when written right: "[[ent-Payments|Payments]]"
 	Proposed    bool   `yaml:"proposed"`
 }
 
@@ -127,9 +127,9 @@ func (w *Wiki) RebuildIndex() error {
 		fmt.Fprintf(&b, "\n## %s\n\n", heading)
 		for _, p := range ps {
 			if p.Description == "" {
-				fmt.Fprintf(&b, "- [[%s]]\n", p.Name)
+				fmt.Fprintf(&b, "- %s\n", w.Link(p.Name))
 			} else {
-				fmt.Fprintf(&b, "- [[%s]]: %s\n", p.Name, p.Description)
+				fmt.Fprintf(&b, "- %s: %s\n", w.Link(p.Name), p.Description)
 			}
 		}
 	}
@@ -153,15 +153,15 @@ func compareNames(a, b string) int {
 // commitMessage is a git commit's subject: a log.md heading without its date.
 func commitMessage(op, title string) string { return op + " | " + title }
 
-// logEntry is one log.md entry in Karpathy's format: "## [2026-12-21] ingest | RFC 12".
-func logEntry(t time.Time, op, title string, changes []Change) string {
+// logEntry is one log.md entry in Karpathy's format: "## [2026-12-21] ingest | sum-RFC 12".
+func (w *Wiki) logEntry(t time.Time, op, title string, changes []Change) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "\n## [%s] %s\n", t.Format("2006-01-02"), commitMessage(op, title))
 	if len(changes) > 0 {
 		b.WriteString("\n")
 	}
 	for _, c := range changes {
-		fmt.Fprintf(&b, "- %s [[%s]]\n", c.Action, c.Name)
+		fmt.Fprintf(&b, "- %s %s\n", c.Action, w.Link(c.Name))
 	}
 	return b.String()
 }

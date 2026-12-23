@@ -20,7 +20,7 @@ import (
 )
 
 func addCmd() *cobra.Command {
-	var name, every, branch string
+	var title, every, branch string
 	var once, proposed, yes, force, print, track bool
 	cmd := &cobra.Command{
 		Use:   "add [source-kind] [target]",
@@ -111,10 +111,15 @@ func addCmd() *cobra.Command {
 				}
 			}
 			if !cmd.Flags().Changed("name") {
-				if name, err = sourceName(w, p.Title); err != nil {
-					return err
+				title = p.Title
+				if !interactive() && wiki.ValidName(title) != nil {
+					title = wiki.AsName(title)
 				}
 			}
+			if title, err = freeTitle(w, wiki.SummaryPageKind, title); err != nil {
+				return err
+			}
+			name := w.PageName(wiki.SummaryPageKind, title)
 			if !yes {
 				if !interactive() {
 					return fmt.Errorf("not added: rerun with --yes to add it as %q", name)
@@ -127,7 +132,7 @@ func addCmd() *cobra.Command {
 			}
 
 			src := &wiki.Source{SourceKind: sourceKind, Target: target, Interval: interval, Proposed: proposed}
-			if err := w.AddSource(name, src); err != nil {
+			if err := w.AddSource(title, src); err != nil {
 				return err
 			}
 			approved, err := approve(out, w, src, c)
@@ -165,7 +170,7 @@ func addCmd() *cobra.Command {
 			return agentErr
 		},
 	}
-	cmd.Flags().StringVar(&name, "name", "", "summary page name (default: the source's title)")
+	cmd.Flags().StringVar(&title, "name", "", "the summary page's title, without its page kind's abbreviation (default: the source's title)")
 	cmd.Flags().StringVar(&every, "every", "", "follow the source, pulling again every interval in days or weeks, like 7d or 4w")
 	cmd.Flags().BoolVar(&once, "once", false, "a one-off source, pulled now and refreshed only on request")
 	cmd.Flags().BoolVar(&proposed, "proposed", false, "the source describes a proposed change, not what exists")
@@ -218,67 +223,32 @@ func intervalFlag(every string, once bool) (string, error) {
 	return interval, err
 }
 
-// sourceName is the summary page's name: the source's title, or when that's
-// taken or invalid, a name asked for at a terminal or, without one, the first
-// free of the title as a valid name and that plus " (source)" (architecture decision 23).
-func sourceName(w *wiki.Wiki, title string) (string, error) {
-	problem, err := nameProblem(w, title)
-	if problem == "" || err != nil {
-		return title, err
-	}
-	var tried []string
-	if base := wiki.AsName(title); base == title {
-		tried = []string{base + " (source)"}
-	} else if base != "" {
-		tried = []string{base, base + " (source)"}
-	}
-	free := ""
-	for _, name := range tried {
-		p, err := nameProblem(w, name)
-		if err != nil {
+// freeTitle returns title once a new page of kind can have it. A title that's invalid,
+// or whose page name is taken, is asked for again at a terminal and fails without one:
+// loremd never changes a name to get around a conflict (architecture decision 23).
+func freeTitle(w *wiki.Wiki, kind, title string) (string, error) {
+	for {
+		problem, err := titleProblem(w, kind, title)
+		if problem == "" || err != nil {
+			return title, err
+		}
+		if !interactive() {
+			return "", fmt.Errorf("%s; pass another with --name", problem)
+		}
+		if title, err = askString(problem+". Try another", wiki.AsName(title)); err != nil {
 			return "", err
 		}
-		if p == "" {
-			free = name
-			break
-		}
 	}
-	if interactive() {
-		suggestion, prompt := free, "Name for the summary page"
-		if suggestion == "" && len(tried) > 0 {
-			suggestion = tried[len(tried)-1]
-		}
-		if title != "" {
-			prompt = problem + ". Name for the summary page"
-		}
-		// Ask until the name is free, so the user never confirms a name AddSource will refuse.
-		for {
-			name, err := askString(prompt, suggestion)
-			if err != nil {
-				return "", err
-			}
-			if problem, err = nameProblem(w, name); problem == "" || err != nil {
-				return name, err
-			}
-			suggestion, prompt = name, problem+". Try another"
-		}
-	}
-	if title == "" {
-		return "", errors.New("the source has no title; pass --name")
-	}
-	if free == "" {
-		return "", fmt.Errorf("no free name for the summary page (tried %q); pass --name", append([]string{title}, tried...))
-	}
-	return free, nil
 }
 
-// nameProblem says why a new source can't use name, or "" if it can.
-func nameProblem(w *wiki.Wiki, name string) (string, error) {
-	if err := wiki.ValidName(name); err != nil {
+// titleProblem says why a new page of kind can't have title, or "" if it can.
+func titleProblem(w *wiki.Wiki, kind, title string) (string, error) {
+	if err := wiki.ValidName(title); err != nil {
 		return err.Error(), nil
 	}
+	name := w.PageName(kind, title)
 	if taken, err := w.NameTaken(name); taken || err != nil {
-		return fmt.Sprintf("%q is taken", name), err
+		return fmt.Sprintf("the name %q is taken", name), err
 	}
 	return "", nil
 }

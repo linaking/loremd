@@ -104,8 +104,8 @@ func ingestDocument(w *wiki.Wiki, items []wiki.Item) (string, error) {
 		if it.Source.Proposed {
 			mark = "proposed"
 		}
-		fmt.Fprintf(&b, "\n## %s\n\n- Source: [[%s]] (%s), summary page %s\n- Status: %s\n",
-			visible(it.Path), visible(it.Source.Name), mark, visible(filepath.ToSlash(page)), it.Status)
+		fmt.Fprintf(&b, "\n## %s\n\n- Source: %s (%s), summary page %s\n- Status: %s\n",
+			visible(it.Path), visible(w.Link(it.Source.Name)), mark, visible(filepath.ToSlash(page)), it.Status)
 		switch {
 		case it.Status == "deleted":
 			continue

@@ -11,4 +11,4 @@ We chose this so that a source and its record can never drift apart. Adding a so
 ## Consequences
 
 - Listing or editing sources means reading and writing summary page frontmatter.
-- Summary page names must be unique among all pages. When a source's title is already taken by another page, the CLI asks for a different name.
+- Summary page names must be unique among all pages. A name starts with its page kind's abbreviation, so a source can share its title with a page of another kind. When the name is taken, the CLI asks for a different title and never adds a suffix of its own.
