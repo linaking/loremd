@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -132,7 +133,9 @@ func Init(dir, name string) (_ *Wiki, err error) {
 func (w *Wiki) git(args ...string) (string, error) {
 	// Paths are literal, so a raw folder or page named with a * never matches another's files.
 	cmd := exec.Command("git", append([]string{"--literal-pathspecs", "-C", w.Root}, args...)...)
+	start := time.Now()
 	out, err := cmd.Output()
+	slog.Debug("exec", "argv", cmd.Args, "dir", cmd.Dir, "exit", cmd.ProcessState.ExitCode(), "took", time.Since(start), "err", err)
 	if err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {

@@ -113,3 +113,11 @@ func TestPullGlobTarget(t *testing.T) {
 		t.Errorf("a matched change was missed: %s", p.PullRecord)
 	}
 }
+
+func TestRedact(t *testing.T) {
+	got := redact([]string{"clone", "https://tok@example.com/r.git", "https://u:pw@example.com/r.git", "git@example.com:r.git"})
+	want := []string{"clone", "https://redacted@example.com/r.git", "https://redacted@example.com/r.git", "git@example.com:r.git"}
+	if !slices.Equal(got, want) {
+		t.Errorf("redact = %q, want %q", got, want)
+	}
+}
