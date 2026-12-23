@@ -61,6 +61,15 @@ func addCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if !cmd.Flags().Changed("track") && sourceKind == "git" && connector.Untracked(target) && interactive() {
+				answer, err := askString("Branch of its origin to track (empty: read the files on disk)", "")
+				if err != nil {
+					return err
+				}
+				if answer = strings.TrimSpace(answer); answer != "" {
+					track, branch = true, answer
+				}
+			}
 			if track {
 				if sourceKind != "git" {
 					return errors.New("--track is only for a git source")

@@ -68,7 +68,7 @@ loremd add git '~/code/foo//docs/**/*.md' --every 1w --track               # ori
 loremd add git '~/code/foo//docs/**/*.md' --every 1w --track --branch dev  # origin's dev
 ```
 
-Without `--track`, loremd reads the files as they are, uncommitted edits included, except those git ignores, and never contacts the remote. With it, each pull fetches the branch into a ref of loremd's own (`refs/loremd/<branch>`), so your branches, files and `origin/*` stay as they are. The target is stored as `~/code/foo#dev//docs/**/*.md`; use that form with `loremd sources edit --target`. You approve a local checkout once on each machine.
+In a terminal, `add` asks for a branch to track if you don't pass `--track`. Without one, loremd reads the files as they are, uncommitted edits included, except those git ignores, and never contacts the remote. With it, each pull fetches the branch into a ref of loremd's own (`refs/loremd/<branch>`), so your branches, files and `origin/*` stay as they are. The target is stored as `~/code/foo#dev//docs/**/*.md`; use that form with `loremd sources edit --target`. You approve a local checkout once on each machine.
 
 Run `loremd connectors` to see the other source kinds.
 

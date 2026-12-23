@@ -50,6 +50,12 @@ func parseCheckout(target string) (*checkout, error) {
 	return &checkout{dir: dir, branch: branch, path: sub}, err
 }
 
+// Untracked reports whether target is a checkout to read as it is on disk.
+func Untracked(target string) bool {
+	co, err := parseCheckout(target)
+	return err == nil && co != nil && co.branch == ""
+}
+
 // Track is the git target that follows branch on the origin of target's checkout.
 func Track(target, branch string) (string, error) {
 	repo, _, err := splitTarget(target)

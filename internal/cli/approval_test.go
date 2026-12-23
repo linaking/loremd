@@ -268,3 +268,33 @@ func TestALocalCheckoutNeedsApprovalAndCanTrackABranch(t *testing.T) {
 		}
 	}
 }
+
+func TestAddAsksWhichBranchOfACheckoutToTrack(t *testing.T) {
+	approvalEnv(t)
+	dir := newWiki(t, "w")
+	up := upstream(t, "up", map[string]string{"a.md": "dev\n"})
+	git(t, up, "branch", "-M", "dev")
+	foo := filepath.Join(t.TempDir(), "foo")
+	git(t, up, "clone", "-q", up, foo)
+	write(t, filepath.Join(foo, "a.md"), "on disk\n")
+
+	const prompt = "Branch of its origin to track"
+	for _, tc := range []struct{ name, target, typed, want string }{
+		{"Disk", foo, "\r", "on disk\n"},
+		{"Dev", foo, "dev\r", "dev\n"},
+		{"Named", foo + "#dev", "", "dev\n"}, // the target Dev got, so neither prompt comes
+	} {
+		screen, answer, wait := startCLI(t, "add", "git", tc.target, "--wiki", dir, "--once", "--proposed=false", "--yes", "--name", tc.name)
+		if tc.typed != "" {
+			answer(prompt, tc.typed)
+			answer(approvalPrompt, "y\r")
+		}
+		wait()
+		if got := read(t, filepath.Join(dir, "raw", strings.ToLower(tc.name), "a.md")); got != tc.want {
+			t.Errorf("%s pulled %q, want %q", tc.name, got, tc.want)
+		}
+		if tc.typed == "" && strings.Contains(screen(), prompt) {
+			t.Errorf("%s: asked for a branch the target already names", tc.name)
+		}
+	}
+}
