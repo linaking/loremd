@@ -26,7 +26,10 @@ func (File) Describe() (Description, error) {
 }
 
 // ApprovalText is the path or glob with ~ expanded.
-func (File) ApprovalText(target string) (string, error) {
+func (File) ApprovalText(target string) (string, error) { return localPath(target) }
+
+// localPath expands ~ and requires an absolute path.
+func localPath(target string) (string, error) {
 	p := target
 	if p == "~" || strings.HasPrefix(p, "~/") {
 		home, err := os.UserHomeDir()
@@ -36,7 +39,7 @@ func (File) ApprovalText(target string) (string, error) {
 		p = home + p[1:]
 	}
 	if !filepath.IsAbs(p) {
-		return "", fmt.Errorf("file target %q must be an absolute path or start with ~/", target)
+		return "", fmt.Errorf("%q must be an absolute path or start with ~/", target)
 	}
 	return filepath.Clean(p), nil
 }

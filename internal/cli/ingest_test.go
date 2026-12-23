@@ -24,7 +24,7 @@ func limits(t *testing.T, dir string, batch, split int) {
 func addSource(t *testing.T, dir, name string, files map[string]string, extra ...string) string {
 	t.Helper()
 	up := upstream(t, "up", files)
-	mustRun(t, append([]string{"add", "git", up, "--wiki", dir, "--once", "--yes", "--name", name}, extra...)...)
+	mustRun(t, append([]string{"add", "git", remote(up), "--wiki", dir, "--once", "--yes", "--name", name}, extra...)...)
 	return up
 }
 

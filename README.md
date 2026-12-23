@@ -34,7 +34,7 @@ loremd adds what the pattern leaves open: traceable citations, cheap refresh fro
 
 ## What you can do
 
-- **Add a source** by describing it, such as a folder of docs in a git repo, a command's output, or a local file. You see exactly what it would pull in before you confirm. Follow it on an interval, or pull it once. A command or local-file source runs only after you approve it on that machine, so a teammate's change or the agent can't run something you haven't seen.
+- **Add a source** by describing it, such as a folder of docs in a git repo or in your own checkout of one, a command's output, or a local file. You see exactly what it would pull in before you confirm. Follow it on an interval, or pull it once. A command, local-file or local-checkout source runs only after you approve it on that machine, so a teammate's change or the agent can't run something you haven't seen.
 - **Keep current** with one request. It pulls whatever is due from every source. A source that fails is reported by name and retried next time, without stopping the rest.
 - **Ingest.** The LLM turns new material into pages, in bounded sessions so even a large backlog doesn't overflow its context. Each source gets one summary page that the other pages cite. Each session lands as one git commit, so you review changes the way you review code.
 - **Query** the wiki and get an answer that cites its pages. If the wiki can't answer, it says so. If the answer is good, file it back as a new page.

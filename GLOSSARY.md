@@ -70,6 +70,14 @@ _Avoid_: Static source, manual source
 What a **source** points at, in its **connector**'s terms, for example a repo path, a command or a page ID.
 _Avoid_: URL, location, address
 
+**Checkout** *(new)*:
+A git repo's working copy on the user's machine, used as a git **source**. loremd reads it as it is on disk, or **tracks** a branch.
+_Avoid_: Clone, local repo, working directory
+
+**Track** *(new)*:
+**Pull** a **checkout**'s source from a branch of its origin instead of from the files on disk, leaving the user's branches and files alone.
+_Avoid_: Follow (that's a **followed source**), sync, watch
+
 **Source kind** *(new)*:
 The kind of thing a **source** is (git, command, file, or one a **connector** defines), which decides the connector that **pulls** it.
 _Avoid_: Source type, kind (on its own)
@@ -83,7 +91,7 @@ An installable set of **connectors**, for example an organization's private ones
 _Avoid_: Plugin, add-on, package
 
 **Approval** *(new)*:
-A person's per-machine permission for one command or local-file **source** to run, given at a terminal for its exact **target**.
+A person's per-machine permission for one command, local-file or **checkout** **source** to run, given at a terminal for its exact **target**.
 _Avoid_: Trust, allow-listing, permission (on its own)
 
 ### Operations

@@ -23,6 +23,10 @@ func env(t *testing.T) {
 	t.Setenv("GIT_COMMITTER_NAME", "Ada Lovelace")
 	t.Setenv("GIT_COMMITTER_EMAIL", "ada@example.com")
 	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	// remote's URLs lead to repos on disk.
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "url.file://.insteadOf")
+	t.Setenv("GIT_CONFIG_VALUE_0", "https://git.test")
 	t.Chdir(t.TempDir())
 }
 

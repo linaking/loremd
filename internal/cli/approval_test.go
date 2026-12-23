@@ -46,7 +46,7 @@ func TestWithoutATerminalNothingUnapprovedRuns(t *testing.T) {
 		t.Errorf("add of a command:\n%s", out)
 	}
 	mustRun(t, "add", "file", "~/notes/*.md", "--wiki", dir, "--once", "--yes", "--name", "Notes")
-	mustRun(t, "add", "git", up, "--wiki", dir, "--once", "--yes", "--name", "Repo")
+	mustRun(t, "add", "git", remote(up), "--wiki", dir, "--once", "--yes", "--name", "Repo")
 	if !exists(filepath.Join(dir, "raw", "repo", "a.md")) {
 		t.Error("a git source needed an approval")
 	}
@@ -220,5 +220,81 @@ func TestApprovalSurvivesTheSummaryPage(t *testing.T) {
 	}
 	if got := read(t, filepath.Join(dir, "raw", "cmd", "output.txt")); got != "a: b c\n- é\n" {
 		t.Errorf("output.txt = %q", got)
+	}
+}
+
+func TestALocalCheckoutNeedsApprovalAndCanTrackABranch(t *testing.T) {
+	approvalEnv(t)
+	dir := newWiki(t, "w")
+	up := upstream(t, "up", map[string]string{"docs/a.md": "main\n"})
+	git(t, up, "branch", "-M", "main")
+	git(t, up, "switch", "-q", "-c", "dev")
+	change(t, up, map[string]string{"docs/a.md": "dev\n"})
+	foo := filepath.Join(t.TempDir(), "foo")
+	git(t, up, "clone", "-q", up, foo)
+	write(t, filepath.Join(foo, "docs", "a.md"), "on disk\n")
+
+	for _, tc := range []struct {
+		name, target, want string
+		flags              []string
+	}{
+		{"Disk", foo + "//docs", "on disk\n", nil},
+		{"Main", foo + "#main//docs", "main\n", []string{"--track"}},
+		{"Dev", foo + "#dev//docs", "dev\n", []string{"--track", "--branch", "dev"}},
+	} {
+		out := mustRun(t, append([]string{"add", "git", foo + "//docs", "--wiki", dir, "--once", "--yes", "--name", tc.name}, tc.flags...)...)
+		raw := filepath.Join(dir, "raw", strings.ToLower(tc.name), "a.md")
+		if !strings.Contains(out, "without pulling it") || exists(raw) {
+			t.Errorf("%s was pulled unapproved:\n%s", tc.name, out)
+		}
+		if page := read(t, filepath.Join(dir, "summary", tc.name+".md")); !strings.Contains(page, tc.target) {
+			t.Errorf("%s: no target %s in\n%s", tc.name, tc.target, page)
+		}
+		_, answer, wait := startCLI(t, "pull", tc.name, "--wiki", dir)
+		answer(approvalPrompt, "y\r")
+		wait()
+		if got := read(t, raw); got != tc.want {
+			t.Errorf("%s pulled %q, want %q", tc.name, got, tc.want)
+		}
+	}
+
+	for _, args := range [][]string{
+		{"git", foo, "--branch", "dev"},
+		{"git", remote(up), "--track"},
+		{"file", foo, "--track"},
+	} {
+		if _, err := run(t, append([]string{"add", "--wiki", dir, "--once", "--yes"}, args...)...); err == nil || !strings.Contains(err.Error(), "--track") {
+			t.Errorf("add %q: %v", args, err)
+		}
+	}
+}
+
+func TestAddAsksWhichBranchOfACheckoutToTrack(t *testing.T) {
+	approvalEnv(t)
+	dir := newWiki(t, "w")
+	up := upstream(t, "up", map[string]string{"a.md": "dev\n"})
+	git(t, up, "branch", "-M", "dev")
+	foo := filepath.Join(t.TempDir(), "foo")
+	git(t, up, "clone", "-q", up, foo)
+	write(t, filepath.Join(foo, "a.md"), "on disk\n")
+
+	const prompt = "Branch of its origin to track"
+	for _, tc := range []struct{ name, target, typed, want string }{
+		{"Disk", foo, "\r", "on disk\n"},
+		{"Dev", foo, "dev\r", "dev\n"},
+		{"Named", foo + "#dev", "", "dev\n"}, // the target Dev got, so neither prompt comes
+	} {
+		screen, answer, wait := startCLI(t, "add", "git", tc.target, "--wiki", dir, "--once", "--proposed=false", "--yes", "--name", tc.name)
+		if tc.typed != "" {
+			answer(prompt, tc.typed)
+			answer(approvalPrompt, "y\r")
+		}
+		wait()
+		if got := read(t, filepath.Join(dir, "raw", strings.ToLower(tc.name), "a.md")); got != tc.want {
+			t.Errorf("%s pulled %q, want %q", tc.name, got, tc.want)
+		}
+		if tc.typed == "" && strings.Contains(screen(), prompt) {
+			t.Errorf("%s: asked for a branch the target already names", tc.name)
+		}
 	}
 }
