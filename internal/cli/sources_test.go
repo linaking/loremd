@@ -11,11 +11,11 @@ func TestSourcesListsEditsAndRemoves(t *testing.T) {
 	env(t)
 	dir := newWiki(t, "w")
 	up := upstream(t, "payments", map[string]string{"a.md": "a\n"})
-	mustRun(t, "add", "git", up, "--wiki", dir, "--every", "4w", "--proposed", "--yes", "--name", "RFC")
+	mustRun(t, "add", "git", remote(up), "--wiki", dir, "--every", "4w", "--proposed", "--yes", "--name", "RFC")
 	page := filepath.Join(dir, "summary", "RFC.md")
 
 	out := mustRun(t, "sources", "--wiki", dir)
-	for _, want := range []string{"RFC", "git", up, "4w", "proposed", today()} {
+	for _, want := range []string{"RFC", "git", remote(up), "4w", "proposed", today()} {
 		if !strings.Contains(out, want) {
 			t.Errorf("sources missing %q:\n%s", want, out)
 		}
@@ -24,9 +24,9 @@ func TestSourcesListsEditsAndRemoves(t *testing.T) {
 	// Pretend a.md was ingested, then mark the source shipped.
 	write(t, page, strings.Replace(read(t, page), "ingested: {}", "ingested:\n  a.md: abc", 1))
 	git(t, dir, "commit", "-qam", "ingest")
-	mustRun(t, "sources", "edit", "rfc", "--wiki", dir, "--shipped", "--every", "7d", "--target", up+"//a.md")
+	mustRun(t, "sources", "edit", "rfc", "--wiki", dir, "--shipped", "--every", "7d", "--target", remote(up)+"//a.md")
 	got := read(t, page)
-	for _, want := range []string{"proposed: false\n", "ingested: {}\n", "interval: 7d\n", "target: " + up + "//a.md\n"} {
+	for _, want := range []string{"proposed: false\n", "ingested: {}\n", "interval: 7d\n", "target: " + remote(up) + "//a.md\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("edited page missing %q:\n%s", want, got)
 		}

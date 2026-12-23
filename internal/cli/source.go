@@ -20,8 +20,8 @@ import (
 )
 
 func addCmd() *cobra.Command {
-	var name, every string
-	var once, proposed, yes, force, print bool
+	var name, every, branch string
+	var once, proposed, yes, force, print, track bool
 	cmd := &cobra.Command{
 		Use:   "add [source-kind] [target]",
 		Short: "Preview a source, confirm, write its summary page and pull it",
@@ -29,6 +29,9 @@ func addCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			if print && len(args) > 0 {
 				return errors.New("--print only prints the instructions for adding a source; pass it alone, or drop it to add this source")
+			}
+			if cmd.Flags().Changed("branch") && !track {
+				return errors.New("--branch needs --track")
 			}
 			w, err := resolve(cmd)
 			if err != nil {
@@ -57,6 +60,14 @@ func addCmd() *cobra.Command {
 			target, err := arg(args, 1, "the target", func() (string, error) { return askString("Target: "+d.Summary, "") })
 			if err != nil {
 				return err
+			}
+			if track {
+				if sourceKind != "git" {
+					return errors.New("--track is only for a git source")
+				}
+				if target, err = connector.Track(target, branch); err != nil {
+					return err
+				}
 			}
 			interval, err := intervalFlag(every, once)
 			if err != nil {
@@ -149,6 +160,8 @@ func addCmd() *cobra.Command {
 	cmd.Flags().StringVar(&every, "every", "", "follow the source, pulling again every interval in days or weeks, like 7d or 4w")
 	cmd.Flags().BoolVar(&once, "once", false, "a one-off source, pulled now and refreshed only on request")
 	cmd.Flags().BoolVar(&proposed, "proposed", false, "the source describes a proposed change, not what exists")
+	cmd.Flags().BoolVar(&track, "track", false, "for a git source that's a local checkout: follow a branch of its origin, not the files on disk")
+	cmd.Flags().StringVar(&branch, "branch", "main", "the branch --track follows")
 	cmd.Flags().BoolVar(&yes, "yes", false, "add without asking to confirm the preview")
 	cmd.Flags().BoolVar(&force, "force", false, "remove another holder's lock first, printing whose it was")
 	cmd.Flags().BoolVar(&print, "print", false, "print the instructions for an agent adding a source, and add nothing")

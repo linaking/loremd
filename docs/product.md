@@ -50,7 +50,7 @@ One deliberate difference: Karpathy keeps the schema in an agent instruction fil
    - A source is as big as the user makes it: one document, a page tree or a folder.
    - The user can list the source kinds available on their machine, built-in and from connectors. A connector that can't be used is listed with the reason.
    - Before anything is added, the user sees a preview of exactly what the source would pull, and confirms.
-   - A source that runs a command or copies local files runs only after a person approves it at a terminal, once per machine. Neither a teammate's pushed change nor the agent can approve it.
+   - A source that runs a command or copies local files, a local git checkout included, runs only after a person approves it at a terminal, once per machine. Neither a teammate's pushed change nor the agent can approve it.
    - Example followed source: a folder of docs in a git repo, checked every 4 weeks.
    - Example one-off source: a code-analysis report generated in a project, such as a Graphify report.
 4. **Keep current.** One request **pulls** whatever is due into the raw sources: new or changed content from followed sources, plus one-offs not yet pulled. Unchanged content is skipped at no LLM cost. A failing source is reported by name and retried next time, without stopping the others.
@@ -109,7 +109,7 @@ One deliberate difference: Karpathy keeps the schema in an agent instruction fil
 All of these must hold:
 
 - **Getting started:** a new user can install loremd and start a wiki from nothing, using only this repo's docs.
-- **Every action, both ways:** each of the 12 actions works from outside the wiki's directory as well as inside it, through the CLI and through Claude Code. The one exception is approving a command or local-file source, which only a person at a terminal can do.
+- **Every action, both ways:** each of the 12 actions works from outside the wiki's directory as well as inside it, through the CLI and through Claude Code. The one exception is approving a command, local-file or local git source, which only a person at a terminal can do.
 - **Credit:** the README credits Karpathy's LLM Wiki pattern and links the gist.
 - **Generic core:** the repo holds no organization-specific connectors, names or content.
 - **Extension proof:** a connector built outside this repo, the way any third party would build one, works without changes to the core.
@@ -122,7 +122,7 @@ All of these must hold:
 - **Agents other than Claude Code.** The design must leave room for them.
 - **Running actions from inside Obsidian.** Planned for v2.
 - **Tracking what the wiki doesn't know.** When it can't answer, the answer says so.
-- **Access control or approval inside loremd.** The git host decides who may change a wiki. (Approving a command or local-file source to run on your own machine is a safety check, not access control.)
+- **Access control or approval inside loremd.** The git host decides who may change a wiki. (Approving a command, local-file or local git source to run on your own machine is a safety check, not access control.)
 - **Schema shared across wikis.** For example, rules supplied by an extension. This may come later; in v1, each wiki holds its own schema.
 
 ## Terms

@@ -85,7 +85,7 @@ func TestPullGlobTarget(t *testing.T) {
 	pull := func(rec json.RawMessage) (Pull, []string) {
 		t.Helper()
 		dir := t.TempDir()
-		p, err := Git{}.Pull(Request{Target: repo + "//site/docs/{dev,operator}/**/*.md", Dir: dir, PullRecord: rec})
+		p, err := Git{}.Pull(Request{Target: "file://" + repo + "//site/docs/{dev,operator}/**/*.md", Dir: dir, PullRecord: rec})
 		if err != nil {
 			t.Fatal(err)
 		}

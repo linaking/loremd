@@ -86,13 +86,14 @@ type Connector interface {
 // before they run (ADR 0008).
 type Approvable interface {
 	// ApprovalText is what the person is shown: exactly what would run or be copied.
+	// It's empty for a target that needs no approval.
 	ApprovalText(target string) (string, error)
 }
 
 // builtins are the built-in connectors by source kind.
 var builtins = map[string]Connector{"git": Git{}, "command": Command{}, "file": File{}}
 
-// sourceKinds is the order to offer them in: git first, as the one that needs no approval.
+// sourceKinds is the order to offer them in: git first, as the one whose remote repos need no approval.
 var sourceKinds = []string{"git", "command", "file"}
 
 // SourceKinds lists the built-in source kinds, then those of the candidates on
@@ -107,10 +108,14 @@ func SourceKinds() []string {
 	return kinds
 }
 
-// NeedsApproval reports whether a source kind's sources need an approval to run.
-func NeedsApproval(sourceKind string) bool {
-	_, ok := builtins[sourceKind].(Approvable)
-	return ok
+// NeedsApproval reports whether a source needs an approval to run.
+func NeedsApproval(sourceKind, target string) bool {
+	a, ok := builtins[sourceKind].(Approvable)
+	if !ok {
+		return false
+	}
+	text, err := a.ApprovalText(target)
+	return err != nil || text != ""
 }
 
 // Get returns the connector for a source kind: a built-in, or else the

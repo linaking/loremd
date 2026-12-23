@@ -24,6 +24,9 @@ import (
 // //<path> to a folder or file in it, as in go-getter: https://host/org/repo//docs.
 // The path may be a glob with * ? [..] ** and {a,b}: repo//docs/{dev,ops}/**/*.md.
 // It pulls the default branch's UTF-8 files; anything else is skipped.
+//
+// A repo that's a local path is the user's checkout: see checkout.go.
+//
 // Its pull record is the git hash of the target's tree, or for a glob a hash of
 // the matched paths and blob hashes, so changes elsewhere in the repo don't count
 // as changes to the source.
@@ -35,10 +38,15 @@ type gitRecord struct {
 }
 
 func (Git) Describe() (Description, error) {
-	return Description{Protocol: Protocol, SourceKind: "git", Summary: "A folder, file or glob in a git repo: <repo>[//<path>]"}, nil
+	return Description{Protocol: Protocol, SourceKind: "git", Summary: "A folder, file or glob in a git repo: <repo>[//<path>], where <repo> is a URL, or a local checkout as an absolute path or one starting with ~/"}, nil
 }
 
 func (Git) Preview(req Request) (Preview, error) {
+	if co, err := parseCheckout(req.Target); err != nil {
+		return Preview{}, err
+	} else if co != nil {
+		return co.preview()
+	}
 	c, err := cloneTarget(req.Target)
 	if err != nil {
 		return Preview{}, err
@@ -49,6 +57,11 @@ func (Git) Preview(req Request) (Preview, error) {
 }
 
 func (Git) Pull(req Request) (Pull, error) {
+	if co, err := parseCheckout(req.Target); err != nil {
+		return Pull{}, err
+	} else if co != nil {
+		return co.pull(req)
+	}
 	c, err := cloneTarget(req.Target)
 	if err != nil {
 		return Pull{}, err
@@ -196,7 +209,8 @@ func cloneTarget(target string) (*clone, error) {
 	c := &clone{repo: repo, path: path, dir: dir}
 	prefix := globPrefix(path)
 	var tree string
-	if _, err = runGit("", "clone", "--quiet", "--depth", "1", "--filter=blob:none", "--no-checkout", "--", repo, dir); err == nil {
+	// Clone from the empty dir, so no folder where loremd runs can pass for a remote repo.
+	if _, err = runGit(dir, "clone", "--quiet", "--depth", "1", "--filter=blob:none", "--no-checkout", "--", repo, dir); err == nil {
 		if tree, err = runGit(dir, "rev-parse", "--verify", "--quiet", "HEAD:"+prefix); err != nil {
 			err = fmt.Errorf("%s has no %q on its default branch", repo, prefix)
 		}
@@ -297,9 +311,12 @@ func (c *clone) title() string {
 	return strings.Join(parts, " ")
 }
 
-func runGit(dir string, args ...string) (string, error) {
-	// git -C "" leaves the working directory unchanged.
-	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+func runGit(dir string, args ...string) (string, error) { return runGitInput(dir, "", args...) }
+
+func runGitInput(dir, stdin string, args ...string) (string, error) {
+	// A checkout's own config could name an fsmonitor command, and a preview runs before any approval.
+	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "core.fsmonitor=false"}, args...)...)
+	cmd.Stdin = strings.NewReader(stdin)
 	// Never stop to ask for credentials. Targets can arrive from a teammate's push;
 	// git's default protocol.allow already refuses command-running transports (ADR 0008).
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")

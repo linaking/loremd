@@ -104,7 +104,7 @@ func TestRejectedCandidateIsReportedAndOthersStillPull(t *testing.T) {
 	env(t)
 	dir := newWiki(t, "w")
 	up := upstream(t, "good", map[string]string{"a.md": "a\n"})
-	mustRun(t, "add", "git", up, "--wiki", dir, "--every", "1w", "--yes")
+	mustRun(t, "add", "git", remote(up), "--wiki", dir, "--every", "1w", "--yes")
 	backdate(t, dir, "good")
 	write(t, filepath.Join(dir, "summary", "Bad.md"), "---\nkind: summary\nconnector: future\ntarget: x\ninterval: 1w\nproposed: false\nraw: raw/bad\ningested: {}\n---\n")
 	mustRun(t, "commit", "--wiki", dir)

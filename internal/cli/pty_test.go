@@ -94,7 +94,7 @@ func TestAddAtSilentTerminal(t *testing.T) {
 	if s := screen(); strings.Contains(s, "\x1b[6n") {
 		t.Errorf("cursor position query (ESC [ 6 n) before the first prompt:\n%q", s)
 	}
-	answer("Target", up+"\r")
+	answer("Target", remote(up)+"\r")
 	answer("Pull again every", "\r")
 	answer("proposed change", "\r")
 	answer(`Add it as "`, "y\r")

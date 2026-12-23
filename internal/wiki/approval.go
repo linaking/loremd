@@ -10,7 +10,7 @@ import (
 	"github.com/linaking/loremd/internal/connector"
 )
 
-// Approval is a person's permission for one command or file source to run on this
+// Approval is a person's permission for one command, file or local git source to run on this
 // machine (ADR 0008). It lives in the user config, never in the wiki, so a
 // teammate's push can't bring one along.
 type Approval struct {
@@ -35,10 +35,10 @@ func (e *UnapprovedError) Error() string {
 	return fmt.Sprintf("%s: this %s source isn't approved on this machine", e.Source.Name, e.Source.SourceKind)
 }
 
-// Approved reports whether s may run on this machine: its source kind needs no
+// Approved reports whether s may run on this machine: it needs no
 // approval, or a person approved its exact target for this wiki.
 func (w *Wiki) Approved(s *Source) (bool, error) {
-	if !connector.NeedsApproval(s.SourceKind) {
+	if !connector.NeedsApproval(s.SourceKind, s.Target) {
 		return true, nil
 	}
 	uc, err := LoadUserConfig()

@@ -58,7 +58,19 @@ loremd add git https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f
 
 It asks whether the source describes a proposed change (no), shows the files it would pull, and asks you to confirm. `--once` pulls it a single time. To follow a source, pass an interval instead, such as `--every 4w`.
 
-For a folder in a repo, put `//` before its path: `https://github.com/<owner>/<repo>.git//docs`. The path can be a glob with `**` and `{a,b}`, such as `//docs/{dev,operator}/**/*.md`, to pull only some files. Run `loremd connectors` to see the other source kinds.
+For a folder in a repo, put `//` before its path: `https://github.com/<owner>/<repo>.git//docs`. The path can be a glob with `**` and `{a,b}`, such as `//docs/{dev,operator}/**/*.md`, to pull only some files.
+
+If the repo is already checked out on your machine, use its path instead of a URL:
+
+```sh
+loremd add git '~/code/foo//docs/**/*.md' --every 1w                       # the files on disk
+loremd add git '~/code/foo//docs/**/*.md' --every 1w --track               # origin's main
+loremd add git '~/code/foo//docs/**/*.md' --every 1w --track --branch dev  # origin's dev
+```
+
+Without `--track`, loremd reads the files as they are, uncommitted edits included, except those git ignores, and never contacts the remote. With it, each pull fetches the branch into a ref of loremd's own (`refs/loremd/<branch>`), so your branches, files and `origin/*` stay as they are. The target is stored as `~/code/foo#dev//docs/**/*.md`; use that form with `loremd sources edit --target`. You approve a local checkout once on each machine.
+
+Run `loremd connectors` to see the other source kinds.
 
 ## 4. Ingest it
 
