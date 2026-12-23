@@ -112,6 +112,26 @@ func TestAddNamesASourceWhoseTitleIsTaken(t *testing.T) {
 	mustRun(t, "add", "git", up, "--wiki", dir, "--once", "--yes", "--name", "Payments again")
 }
 
+func TestAddNamesASourceWhoseTitleIsInvalid(t *testing.T) {
+	env(t)
+	installFixture(t)
+	dir := newWiki(t, "w")
+	title := "spec-7: Stable keys for region/zone/rack"
+	valid := "spec-7 Stable keys for region zone rack"
+
+	mustRun(t, "add", "fixture", title, "--wiki", dir, "--once", "--yes")
+	if _, err := os.Stat(filepath.Join(dir, "summary", valid+".md")); err != nil {
+		t.Fatalf("invalid title didn't fall back to its valid form: %v", err)
+	}
+	mustRun(t, "add", "fixture", title, "--wiki", dir, "--once", "--yes")
+	if _, err := os.Stat(filepath.Join(dir, "summary", valid+" (source).md")); err != nil {
+		t.Fatalf("taken valid form didn't fall back to the suggestion: %v", err)
+	}
+	if out, err := run(t, "add", "fixture", title, "--wiki", dir, "--once", "--yes"); err == nil || !strings.Contains(out, "--name") {
+		t.Fatalf("both taken: want an error asking for --name, got %v:\n%s", err, out)
+	}
+}
+
 func TestAddNeedsItsArgumentsWithoutATerminal(t *testing.T) {
 	env(t)
 	dir := newWiki(t, "w")

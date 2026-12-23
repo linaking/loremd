@@ -328,3 +328,17 @@ func TestHalfAppliedPullIsUndoneWhenFoldersAndFilesSwap(t *testing.T) {
 		t.Error("raw files not restored")
 	}
 }
+
+func TestAsName(t *testing.T) {
+	for in, want := range map[string]string{
+		"a/b: c": "a b c",
+		". .x|y": "x y",
+		"[[#^]]": "",
+		"fine":   "fine",
+	} {
+		got := wiki.AsName(in)
+		if got != want || (got != "" && wiki.ValidName(got) != nil) {
+			t.Errorf("AsName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
