@@ -10,7 +10,7 @@ import (
 	"github.com/linaking/loremd/internal/connector"
 )
 
-// Approval is a person's permission for one command, file or local git source to run on this
+// Approval is a person's permission for one command, file, local git or report source to run on this
 // machine (ADR 0008). It lives in the user config, never in the wiki, so a
 // teammate's push can't bring one along.
 type Approval struct {

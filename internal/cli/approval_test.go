@@ -298,3 +298,25 @@ func TestAddAsksWhichBranchOfACheckoutToTrack(t *testing.T) {
 		}
 	}
 }
+
+func TestAGraphifyReportNeedsApproval(t *testing.T) {
+	home, _, _ := approvalEnv(t)
+	dir := newWiki(t, "w")
+	report := filepath.Join(home, "foo", "graphify-out", "GRAPH_REPORT.md")
+	write(t, report, "report\n")
+
+	out := mustRun(t, "add", "graphify", "~/foo", "--wiki", dir, "--once", "--yes")
+	raw := filepath.Join(dir, "raw", "sum-graphify-report-foo", "GRAPH_REPORT.md")
+	if !strings.Contains(out, "Added sum-Graphify report foo without pulling it") || exists(raw) {
+		t.Fatalf("unapproved add:\n%s", out)
+	}
+	screen, answer, wait := startCLI(t, "pull", "sum-Graphify report foo", "--wiki", dir)
+	answer(approvalPrompt, "y\r")
+	wait()
+	if !strings.Contains(screen(), report) {
+		t.Errorf("the file to copy wasn't shown:\n%q", screen())
+	}
+	if got := read(t, raw); got != "report\n" {
+		t.Errorf("raw = %q", got)
+	}
+}

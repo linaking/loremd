@@ -34,7 +34,7 @@ loremd adds what the pattern leaves open: traceable citations, cheap refresh fro
 
 ## What you can do
 
-- **Add a source** by describing it, such as a folder of docs in a git repo or in your own checkout of one, a command's output, or a local file. You see exactly what it would pull in before you confirm. Follow it on an interval, or pull it once. A command, local-file or local-checkout source runs only after you approve it on that machine, so a teammate's change or the agent can't run something you haven't seen.
+- **Add a source** by describing it, such as a folder of docs in a git repo or in your own checkout of one, a command's output, a local file, or a project's Graphify report. You see exactly what it would pull in before you confirm. Follow it on an interval, or pull it once. A command, local-file, local-checkout or Graphify source runs only after you approve it on that machine, so a teammate's change or the agent can't run something you haven't seen.
 - **Keep current** with one request. It pulls whatever is due from every source. A source that fails is reported by name and retried next time, without stopping the rest.
 - **Ingest.** The LLM turns new material into pages, in bounded sessions so even a large backlog doesn't overflow its context. Each source gets one summary page that the other pages cite. Each session lands as one git commit, so you review changes the way you review code.
 - **Query** the wiki and get an answer that cites its pages. If the wiki can't answer, it says so. If the answer is good, file it back as a new page.
@@ -57,7 +57,7 @@ loremd adds what the pattern leaves open: traceable citations, cheap refresh fro
 
 - **A wiki is a git repo:** the raw sources, the pages and the schema. There's no database, and nothing about the wiki lives outside it.
 - **The CLI is a single Go binary.**
-- **Sources are fetched by connectors.** git, command output and local files are built in. A new kind of source is a separate executable that speaks a small JSON protocol, written in any language, including sources reached through an MCP server. Private connectors stay private: there's nothing to fork. See [Writing a connector](docs/connectors.md).
+- **Sources are fetched by connectors.** git, command output, local files and Graphify reports are built in. A new kind of source is a separate executable that speaks a small JSON protocol, written in any language, including sources reached through an MCP server. Private connectors stay private: there's nothing to fork. See [Writing a connector](docs/connectors.md).
 - **The agent is Claude Code in v1.** Install the `loremd` plugin (`/plugin marketplace add linaking/loremd`, then `/plugin install loremd@loremd`) or run `loremd skill install`, then ask it from any directory. The plugin follows `main`, not the latest release. See [Getting started](docs/getting-started.md#1-install-loremd). Or let the CLI run it: in a terminal, loremd offers to the first time a command needs it, or set `agent.command` in your user config, as `loremd ingest --help` shows. The design isn't tied to it, so other agents can follow.
 
 What loremd must do is in [`docs/product.md`](docs/product.md), and how it's built is in [`docs/architecture.md`](docs/architecture.md). The reasoning behind key design decisions is in [`docs/adr/`](docs/adr/).
