@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -98,9 +99,20 @@ func runQuery(cmd *cobra.Command, w *wiki.Wiki, command, question, doc string) e
 		return err
 	}
 	cited, err := w.PagesCited(text)
-	if err != nil || len(cited) == 0 {
-		return err // an answer that cites no page, such as "the wiki doesn't answer this", can't be filed
+	if err != nil {
+		return err
 	}
+	// An answer that cites no page, such as "the wiki doesn't answer this", can't be filed.
+	if len(cited) > 0 {
+		if err := offerFile(cmd, w, a); err != nil {
+			return err
+		}
+	}
+	return offerIngest(cmd, w, text)
+}
+
+// offerFile asks a person whether to file a, or else says how to later.
+func offerFile(cmd *cobra.Command, w *wiki.Wiki, a *wiki.Answer) error {
 	if interactive() {
 		ok, err := askConfirm("File this answer as a page?")
 		if err != nil && !errors.Is(err, huh.ErrUserAborted) {
@@ -112,6 +124,59 @@ func runQuery(cmd *cobra.Command, w *wiki.Wiki, command, question, doc string) e
 	}
 	fmt.Fprintf(cmd.ErrOrStderr(), "\nTo file this answer as a page later: loremd file %s\n", a.ID)
 	return nil
+}
+
+// offerRE is the offer instructions/query.md has the agent make for a page an index links to.
+var offerRE = regexp.MustCompile("`(https?://[^`\\s]+)` covers it\\. Ingest it\\?")
+
+// offerIngest asks a person the question the answer ends a gap with, which the agent
+// loremd ran can't hear the reply to. On a yes it runs add, then ingest.
+func offerIngest(cmd *cobra.Command, w *wiki.Wiki, answer string) error {
+	for _, m := range offerRE.FindAllStringSubmatch(answer, -1) {
+		link := m[1]
+		// The link is the agent's word: offer only what it could have fetched.
+		if mayFetch(w, link) != nil {
+			continue
+		}
+		if !interactive() {
+			fmt.Fprintf(cmd.ErrOrStderr(), "\nTo add that page: loremd add url '%s', then loremd ingest\n", strings.ReplaceAll(link, "'", "%27"))
+			continue
+		}
+		ok, err := askConfirm(fmt.Sprintf("Add %s as a source and ingest it?", visible(link)))
+		if errors.Is(err, huh.ErrUserAborted) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue
+		}
+		if err := runLoremd(cmd, "add", "url", "--index=false", "--wiki", w.Root, "--", link); err != nil {
+			return err
+		}
+		srcs, err := w.Sources()
+		if err != nil {
+			return err
+		}
+		// add can end without a page to ingest, such as when its preview is declined.
+		if slices.ContainsFunc(srcs, func(s *wiki.Source) bool { return s.Target == link && s.Pulled != "" }) {
+			return runLoremd(cmd, "ingest", "--wiki", w.Root)
+		}
+	}
+	return nil
+}
+
+// runLoremd runs another loremd command in this process, as if the person had typed it.
+func runLoremd(cmd *cobra.Command, args ...string) error {
+	debug, _ := cmd.Flags().GetBool("debug")
+	root := NewRoot()
+	root.SilenceErrors = true // the caller's command reports it
+	root.SetArgs(append([]string{fmt.Sprintf("--debug=%t", debug)}, args...))
+	root.SetIn(cmd.InOrStdin())
+	root.SetOut(cmd.OutOrStdout())
+	root.SetErr(cmd.ErrOrStderr())
+	return root.Execute()
 }
 
 // printable drops control characters, so an answer can't send the terminal escape sequences.

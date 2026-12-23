@@ -88,6 +88,46 @@ func TestAnIndexSourceIsPulledButNeverIngested(t *testing.T) {
 	}
 }
 
+func TestQueryOffersToAddAndIngestAPageAnIndexLinksTo(t *testing.T) {
+	env(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/markdown")
+		io.WriteString(w, "# Docs\n")
+	}))
+	defer srv.Close()
+	dir := newWiki(t, "w")
+	_, answer, wait := startCLI(t, "add", "url", srv.URL+"/llms.txt", "--wiki", dir, "--every", "4w", "--proposed=false", "--index", "--yes", "--name", "Docs")
+	answer(approvalPrompt, "y\r")
+	wait()
+
+	link := srv.URL + "/refunds"
+	useAgent(t, `if grep -q '# Instructions: query' "$doc"; then
+echo 'The wiki doesn'\''t answer this. `+"`"+link+"`"+` covers it. Ingest it?'
+else
+echo 'It covers refunds.' >> "$LOREMD_WIKI/summary/sum-refunds.md"
+fi`)
+
+	// With no terminal, it says how.
+	if out := mustRun(t, "query", "Refunds?", "--wiki", dir); !strings.Contains(out, "loremd add url '"+link+"'") {
+		t.Errorf("query:\n%s", out)
+	}
+
+	screen, answer, wait := startCLI(t, "query", "Refunds?", "--wiki", dir)
+	answer("as a source and ingest it?", "y")
+	answer("Pull again every", "\r")
+	answer("proposed change", "\r")
+	answer("Page title", "\r")
+	answer("Add it as", "y")
+	wait()
+	if got := inHead(t, dir, "raw/sum-refunds"); got != "raw/sum-refunds/page.md\n" {
+		t.Fatalf("not added: %q\n%q", got, screen())
+	}
+	if page := read(t, filepath.Join(dir, "summary", "sum-refunds.md")); !strings.Contains(page, "It covers refunds.") || !strings.Contains(page, "page.md: ") {
+		t.Errorf("not ingested:\n%s\n%q", page, screen())
+	}
+	clean(t, dir)
+}
+
 func TestIndexFlagsAreOnlyForURLSources(t *testing.T) {
 	env(t)
 	dir := newWiki(t, "w")
