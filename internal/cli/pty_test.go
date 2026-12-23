@@ -98,6 +98,7 @@ func TestAddAtSilentTerminal(t *testing.T) {
 	answer("Target", remote(up)+"\r")
 	answer("Pull again every", "\r")
 	answer("proposed change", "\r")
+	answer("Page title", "\r")
 	answer(`Add it as "`, "y\r")
 	wait()
 
@@ -358,6 +359,7 @@ func TestAccessiblePrompts(t *testing.T) {
 	answer("Target: A folder, file or glob in a git repo", remote(up)+"\n")
 	answer("[once]", "\n") // the default is shown, and taken
 	answer("proposed change", "n\n")
+	answer("Page title", "\n")
 	answer(`Add it as "`, "y\n")
 	wait()
 	if s := screen(); strings.Contains(s, "Branch of its origin") || strings.Contains(s, "\x1b[?25l") {
@@ -397,6 +399,7 @@ func TestQueryOffersToFile(t *testing.T) {
 
 	screen, answer, wait := startCLI(t, "query", "How often?", "--wiki", dir)
 	answer("File this answer", "y")
+	answer("Page kind", "\r") // synthesis is preselected
 	answer("Page title", "\r")
 	wait()
 	if i, j := strings.Index(screen(), "They post daily"), strings.Index(screen(), "File this answer"); i < 0 || i > j {

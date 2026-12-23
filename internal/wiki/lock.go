@@ -118,6 +118,15 @@ func (w *Wiki) Unlock() error {
 	return os.Remove(w.lockPath())
 }
 
+// BreakLockHeldBy removes the lock if it's still the one seen in l, and reports
+// whether it did.
+func (w *Wiki) BreakLockHeldBy(l *Lock) (bool, error) {
+	if now := w.readLock(); now.String() != l.String() || now.Title != l.Title {
+		return false, nil
+	}
+	return true, w.Unlock()
+}
+
 // BreakLock removes whoever's lock is held and returns it, or nil if none was.
 func (w *Wiki) BreakLock() (*Lock, error) {
 	if _, err := os.Stat(w.lockPath()); errors.Is(err, fs.ErrNotExist) {

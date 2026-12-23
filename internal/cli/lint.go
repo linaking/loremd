@@ -4,8 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 
+	"charm.land/huh/v2"
 	"github.com/linaking/loremd/internal/wiki"
 	"github.com/spf13/cobra"
 )
@@ -58,7 +64,9 @@ the checks that need no LLM decide the exit status.
 
 To adopt a wiki written before every claim needed a citation, --record-uncited
 records its uncited claims in ` + wiki.UncitedFile + ` and commits it. Lint doesn't fail on
-them until their text changes, and loremd commit drops each one once it's cited or gone.` + agentHelp,
+them until their text changes, and loremd commit drops each one once it's cited or gone.
+
+At a terminal, lint with none of these flags offers them after its results.` + agentHelp,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if print && !llm {
@@ -100,19 +108,14 @@ them until their text changes, and loremd commit drops each one once it's cited 
 			if len(known) > 0 && !uncited {
 				fmt.Fprintf(cmd.OutOrStdout(), "%d known uncited claim(s) remain in %s; --uncited lists them.\n", len(known), wiki.UncitedFile)
 			}
-			if !llm {
+			if llm {
+				return errors.Join(found, healthCheck(cmd, w, command, doc))
+			}
+			flags := cmd.Flags()
+			if flags.Changed("llm") || flags.Changed("uncited") || flags.Changed("record-uncited") || !person() {
 				return found
 			}
-			var report strings.Builder
-			err = runAgent(cmd, w, command, doc, &report)
-			text := printable(report.String())
-			if err == nil && text == "" {
-				err = errors.New("the agent gave no report")
-			}
-			if text != "" { // a failed agent's output may say why
-				fmt.Fprintf(cmd.OutOrStdout(), "\n%s\n", text)
-			}
-			return errors.Join(found, err)
+			return offerLint(cmd, w, problems, known, found)
 		},
 	}
 	cmd.Flags().BoolVar(&llm, "llm", false, "then have the agent look for contradictions, stale claims and missing cross-references")
@@ -122,6 +125,76 @@ them until their text changes, and loremd commit drops each one once it's cited 
 	cmd.MarkFlagsMutuallyExclusive("record-uncited", "llm")
 	cmd.MarkFlagsMutuallyExclusive("record-uncited", "uncited")
 	return cmd
+}
+
+// healthCheck has the agent look over the wiki and prints its report.
+func healthCheck(cmd *cobra.Command, w *wiki.Wiki, command, doc string) error {
+	var report strings.Builder
+	err := runAgent(cmd, w, command, doc, &report)
+	text := printable(report.String())
+	if err == nil && text == "" {
+		err = errors.New("the agent gave no report")
+	}
+	if text != "" { // a failed agent's output may say why
+		fmt.Fprintf(cmd.OutOrStdout(), "\n%s\n", text)
+	}
+	return err
+}
+
+// offerLint offers what lint's flags would do, leaving out what couldn't work here.
+// found is the result of the checks, which decides the exit status unless the person records.
+func offerLint(cmd *cobra.Command, w *wiki.Wiki, problems, known []wiki.Problem, found error) error {
+	const done, health, list, record = "Done", "Run the health check", "List the known uncited claims", "Record the uncited claims"
+	options := []string{done}
+	uc, err := wiki.LoadUserConfig()
+	if err != nil {
+		return errors.Join(found, err)
+	}
+	if _, err := exec.LookPath("claude"); err == nil || strings.TrimSpace(uc.Agent.Command) != "" {
+		options = append(options, health)
+	}
+	if len(known) > 0 {
+		options = append(options, list)
+	}
+	// Recording commits, so anything else the commit would refuse rules it out.
+	_, statErr := os.Stat(filepath.Join(w.Root, wiki.UncitedFile))
+	cited := func(p wiki.Problem) bool { return !p.Uncited() }
+	if errors.Is(statErr, fs.ErrNotExist) && len(problems) > 0 && !slices.ContainsFunc(problems, cited) && w.CheckRaw() == nil {
+		options = append(options, record)
+	}
+	if len(options) == 1 {
+		return found
+	}
+	choice := done
+	if err := ask(question{field: picker("What next?", options, &choice)}); err != nil {
+		if errors.Is(err, huh.ErrUserAborted) {
+			return found
+		}
+		return errors.Join(found, err)
+	}
+	switch choice {
+	case health:
+		command, err := agentCommand(cmd, false)
+		if err != nil {
+			return errors.Join(found, err)
+		}
+		doc, err := lintDocument(w, problems)
+		if err != nil {
+			return errors.Join(found, err)
+		}
+		if command == "" {
+			_, err := io.WriteString(cmd.OutOrStdout(), doc)
+			return errors.Join(found, err)
+		}
+		return errors.Join(found, healthCheck(cmd, w, command, doc))
+	case list:
+		for _, p := range known {
+			fmt.Fprintln(cmd.OutOrStdout(), p)
+		}
+	case record:
+		return recordUncited(cmd, w)
+	}
+	return found
 }
 
 // lintDocument is the document the health check gives the agent, with what the

@@ -106,6 +106,18 @@ func addCmd() *cobra.Command {
 					title = wiki.AsName(title)
 				}
 			}
+			if !yes && !cmd.Flags().Changed("name") && person() {
+				// A default that won't do is asked for by freeTitle, which says why.
+				problem, err := titleProblem(w, wiki.SummaryPageKind, title)
+				if err != nil {
+					return err
+				}
+				if problem == "" {
+					if title, err = askString("Page title", title); err != nil {
+						return err
+					}
+				}
+			}
 			if title, err = freeTitle(w, wiki.SummaryPageKind, title); err != nil {
 				return err
 			}
