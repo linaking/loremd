@@ -109,8 +109,10 @@ func (URL) Preview(req Request) (Preview, error) {
 		return Preview{}, err
 	}
 	title := path.Base(u.Path)
-	title = strings.Trim(strings.TrimSuffix(title, path.Ext(title)), "./ ")
-	if title == "" || title == "index" {
+	// Every llms.txt has the same name, so its site and folder tell them apart.
+	if title == "llms.txt" {
+		title = strings.Join(append([]string{u.Hostname()}, strings.FieldsFunc(path.Dir(u.Path), func(r rune) bool { return r == '/' || r == '.' })...), " ")
+	} else if title = strings.Trim(strings.TrimSuffix(title, path.Ext(title)), "./ "); title == "" || title == "index" {
 		title = u.Hostname()
 	}
 	return Preview{Title: title, Files: []string{urlFile}}, nil

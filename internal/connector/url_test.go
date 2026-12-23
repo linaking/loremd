@@ -134,3 +134,16 @@ func TestURLApprovalIsPerHost(t *testing.T) {
 		}
 	}
 }
+
+func TestURLPreviewTitle(t *testing.T) {
+	for target, want := range map[string]string{
+		"https://docs.datadoghq.com/llms.txt":     "docs.datadoghq.com",
+		"https://docs.datadoghq.com/apm/llms.txt": "docs.datadoghq.com apm",
+		"https://example.com/docs/setup.html":     "setup",
+		"https://example.com/index.html":          "example.com",
+	} {
+		if p, err := (URL{}).Preview(Request{Target: target}); err != nil || p.Title != want {
+			t.Errorf("%s: title %q, %v; want %q", target, p.Title, err, want)
+		}
+	}
+}
