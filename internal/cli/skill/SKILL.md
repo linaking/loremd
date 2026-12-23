@@ -52,6 +52,7 @@ Work the CLI does alone:
 | Change how often a source is pulled | `loremd sources edit "<source>" --every 4w` or `--once` |
 | Change what a source points at | `loremd sources edit "<source>" --target "<target>"` |
 | Remove a source | `loremd sources remove "<source>"` |
+| Rename a page or source | `loremd rename "<page name>" "<new title>"` |
 | See which source kinds work here | `loremd connectors` |
 | Check citations, links and parents | `loremd lint` |
 | See open todos | `loremd todo` |
