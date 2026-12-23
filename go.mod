@@ -3,6 +3,7 @@ module github.com/linaking/loremd
 go 1.27
 
 require (
+	charm.land/bubbles/v2 v2.2.2
 	charm.land/huh/v2 v2.0.3
 	charm.land/lipgloss/v2 v2.1.1
 	github.com/BurntSushi/toml v1.6.0
@@ -17,7 +18,6 @@ require (
 )
 
 require (
-	charm.land/bubbles/v2 v2.2.2 // indirect
 	charm.land/bubbletea/v2 v2.4.1 // indirect
 	github.com/JohannesKaufmann/dom v0.3.2 // indirect
 	github.com/atotto/clipboard v0.1.4 // indirect

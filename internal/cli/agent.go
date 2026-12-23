@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/bubbles/v2/spinner"
 	"github.com/linaking/loremd/internal/wiki"
 	"github.com/spf13/cobra"
 )
@@ -115,7 +117,9 @@ func agentDir() (string, error) {
 	return dir, os.MkdirAll(dir, 0o755)
 }
 
-// runAgent pipes doc to the agent command and its answer to out.
+// runAgent pipes doc to the agent command and its answer to out. A caller that collects
+// the answer in a strings.Builder has nothing on screen until the agent is done, so a
+// person gets a spinner while they wait, and the agent's stderr only if it fails.
 //
 // It never runs in the wiki: an agent may load settings and hooks from the directory
 // it starts in, and a teammate can push those (the reasoning of ADR 0008).
@@ -124,17 +128,59 @@ func runAgent(cmd *cobra.Command, w *wiki.Wiki, command, doc string, out io.Writ
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(cmd.ErrOrStderr(), "Running the agent. This can take a few minutes.")
 	c := exec.Command("sh", "-c", command)
 	c.Dir, c.Env = dir, append(os.Environ(), "LOREMD_WIKI="+w.Root, "LOREMD_AGENT=1")
 	c.Stdin, c.Stdout, c.Stderr = strings.NewReader(doc), out, cmd.ErrOrStderr()
+	answer, collected := out.(*strings.Builder)
+	_, person := styled(cmd.ErrOrStderr())
+	// --debug passes stderr through live, and a screen reader is better off without animation.
+	debug, _ := cmd.Flags().GetBool("debug")
+	var held bytes.Buffer
+	stop := func() {}
 	start := time.Now()
+	if collected && person && !debug && !accessible() {
+		c.Stderr = &held
+		c.WaitDelay = 2 * time.Second // a process the agent left running keeps the pipe open
+		stop = spin(cmd.ErrOrStderr())
+	} else {
+		fmt.Fprintln(cmd.ErrOrStderr(), "Running the agent. This can take a few minutes.")
+	}
 	err = c.Run()
+	stop()
+	if errors.Is(err, exec.ErrWaitDelay) { // only returned when the agent itself succeeded
+		err = nil
+	}
+	if held.Len() > 0 && (err != nil || printable(answer.String()) == "") {
+		cmd.ErrOrStderr().Write(held.Bytes())
+	}
 	slog.Debug("exec", "argv", c.Args, "dir", c.Dir, "exit", c.ProcessState.ExitCode(), "took", time.Since(start), "err", err)
 	if err != nil {
 		return fmt.Errorf("the agent command failed: %w", err)
 	}
 	return nil
+}
+
+// spin redraws one line with a spinner and the time taken until stop is called, which
+// erases it. It leaves the terminal's mode alone, so Ctrl+C works as usual.
+func spin(w io.Writer) (stop func()) {
+	frames := spinner.MiniDot
+	start := time.Now()
+	quit, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		tick := time.NewTicker(frames.FPS)
+		defer tick.Stop()
+		for i := 0; ; i++ {
+			fmt.Fprintf(w, "\r%s Running the agent (%s)", frames.Frames[i%len(frames.Frames)], time.Since(start).Truncate(time.Second))
+			select {
+			case <-quit:
+				fmt.Fprint(w, "\r\x1b[K")
+				return
+			case <-tick.C:
+			}
+		}
+	}()
+	return func() { close(quit); <-done }
 }
 
 // runSession has the agent work through the open session, then closes it. An agent that
