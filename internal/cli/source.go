@@ -368,6 +368,9 @@ prints another round of calls in the same form as --pending.`,
 			switch {
 			case len(waiting) > 0 && deliver:
 				return printCalls(out, waiting)
+			case len(waiting) == 1 && len(args) == 1:
+				// A source pulled by name may not be due, and a plain --pending lists only what's due.
+				fmt.Fprintf(out, "1 source needs the agent (loremd pull --pending %q): %s\n", args[0], waiting[0].Source)
 			case len(waiting) == 1:
 				fmt.Fprintf(out, "1 source needs the agent (loremd pull --pending): %s\n", waiting[0].Source)
 			case len(waiting) > 1:

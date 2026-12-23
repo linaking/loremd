@@ -245,6 +245,11 @@ func TestAgentLoop(t *testing.T) {
 	if out := mustRun(t, "pull", "--pending", "--wiki", dir); strings.Contains(out, "payments") {
 		t.Errorf("a delivered source is still pending:\n%s", out)
 	}
+
+	// Refreshed by name, it isn't due, so the hint must name it to show its calls.
+	if out := mustRun(t, "pull", "payments", "--wiki", dir); !strings.Contains(out, `(loremd pull --pending "payments")`) {
+		t.Errorf("named pull's hint:\n%s", out)
+	}
 }
 
 func TestDeliverRefusesBadResults(t *testing.T) {
