@@ -503,6 +503,9 @@ prints another round of calls in the same form as --pending.`,
 				if !ok {
 					continue
 				}
+				if _, person := styled(cmd.ErrOrStderr()); person {
+					fmt.Fprintf(cmd.ErrOrStderr(), "Pulling %s\n", visible(s.Name))
+				}
 				err := w.Deliver(s, c, delivery, now)
 				var needs *wiki.NeedsAgentError
 				if errors.As(err, &needs) {
