@@ -91,7 +91,7 @@ _Avoid_: Clone, local repo, working directory
 _Avoid_: Follow (that's a **followed source**), sync, watch
 
 **Source kind** *(new)*:
-The kind of thing a **source** is (git, command, file, or one a **connector** defines), which decides the connector that **pulls** it.
+The kind of thing a **source** is (git, command, file, graphify, or one a **connector** defines), which decides the connector that **pulls** it.
 _Avoid_: Source type, kind (on its own)
 
 **Connector** *(new)*:
@@ -103,7 +103,7 @@ An installable set of **connectors**, for example an organization's private ones
 _Avoid_: Plugin, add-on, package
 
 **Approval** *(new)*:
-A person's per-machine permission for one command, local-file or **checkout** **source** to run, given at a terminal for its exact **target**.
+A person's per-machine permission for one command, local-file, **checkout** or graphify **source** to run, given at a terminal for its exact **target**.
 _Avoid_: Trust, allow-listing, permission (on its own)
 
 ### Operations

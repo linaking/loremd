@@ -298,3 +298,48 @@ func TestAddAsksWhichBranchOfACheckoutToTrack(t *testing.T) {
 		}
 	}
 }
+
+func TestAGraphifyReportNeedsApproval(t *testing.T) {
+	home, _, _ := approvalEnv(t)
+	dir := newWiki(t, "w")
+	report := filepath.Join(home, "foo", "graphify-out", "GRAPH_REPORT.md")
+	write(t, report, "report\n")
+
+	out := mustRun(t, "add", "graphify", "~/foo", "--wiki", dir, "--once", "--yes")
+	raw := filepath.Join(dir, "raw", "sum-graphify-report-foo", "GRAPH_REPORT.md")
+	if !strings.Contains(out, "Added sum-Graphify report foo without pulling it") || exists(raw) {
+		t.Fatalf("unapproved add:\n%s", out)
+	}
+	screen, answer, wait := startCLI(t, "pull", "sum-Graphify report foo", "--wiki", dir)
+	answer(approvalPrompt, "y\r")
+	wait()
+	if !strings.Contains(screen(), report) {
+		t.Errorf("the file to copy wasn't shown:\n%q", screen())
+	}
+	if got := read(t, raw); got != "report\n" {
+		t.Errorf("raw = %q", got)
+	}
+}
+
+// Everything add leaves out is asked for, then the approval, for a graphify source too.
+func TestAddAGraphifyReportThroughThePrompts(t *testing.T) {
+	home, _, _ := approvalEnv(t)
+	dir := newWiki(t, "w")
+	write(t, filepath.Join(home, "foo", "graphify-out", "GRAPH_REPORT.md"), "report\n")
+
+	screen, answer, wait := startCLI(t, "add", "--wiki", dir)
+	answer("Source kind", strings.Repeat(down, 3)+"\r")
+	answer("A project Graphify has analyzed", "~/foo\r")
+	answer("Pull again every", "\r")
+	answer("proposed change", "\r")
+	answer(`Add it as "`, "y\r")
+	answer(approvalPrompt, "y\r")
+	wait()
+
+	if got := read(t, filepath.Join(dir, "raw", "sum-graphify-report-foo", "GRAPH_REPORT.md")); got != "report\n" {
+		t.Errorf("raw = %q; output:\n%q", got, screen())
+	}
+	if page := read(t, filepath.Join(dir, "summary", "sum-Graphify report foo.md")); !strings.Contains(page, "interval: once\n") {
+		t.Errorf("summary page:\n%s", page)
+	}
+}
