@@ -21,14 +21,16 @@ go test ./...
 
 ## Code graph (optional)
 
-`graphify-out/` holds a committed graph of the code, built by [Graphify](https://pypi.org/project/graphifyy/), that you and your coding agent can query. To keep it current, set up once per clone:
+[Graphify](https://pypi.org/project/graphifyy/) builds a graph of the code that you and your coding agent can query. These commands make no model calls. Set it up once per clone:
 
 ```sh
 uv tool install graphifyy   # or: pipx install graphifyy
+graphify extract . --code-only
+graphify cluster-only . --no-label
 graphify hook install
 ```
 
-The git hooks then update the graph in the background after a commit, checkout, merge or rebase, without model calls. Commit the updated `graphify-out/` files after your code commit; a commit of only those files doesn't rebuild them. If they block a checkout, discard them with `git restore graphify-out`.
+The git hooks then update the graph in the background after a commit, checkout, merge or rebase. It doesn't see uncommitted changes, and linked worktrees get no graph.
 
 ## Design changes
 

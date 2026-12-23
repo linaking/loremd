@@ -14,7 +14,7 @@ When `graphify-out/graph.json` exists, ask the graph before your first grep or s
 - `graphify query "<question>"` for how a feature spans files; `graphify path "<A>" "<B>"` and `graphify explain "<concept>"` for relationships.
 - `graphify-out/GRAPH_REPORT.md` only for a broad architecture review.
 
-Then read only the lines these point to. The graph shows committed code, so read uncommitted changes directly. Without `graphify` or the graph, use normal search. Git hooks build and update the graph; leave that to them. When they have changed the committed files in `graphify-out/`, commit those after the code.
+Then read only the lines these point to. The graph shows committed code, so read uncommitted changes directly. Without `graphify` or the graph, use normal search. Git hooks build and update the graph; leave that to them.
 
 ## Agent skills
 
