@@ -65,7 +65,7 @@ func TestHeldLockCanBeRemovedFromThePrompt(t *testing.T) {
 	held := "holder = \"bob@elsewhere\"\noperation = \"pull\"\n"
 	write(t, lock, held)
 
-	screen, answer, _ := startCLI(t, "pull", "--wiki", dir)
+	screen, answer, _ := startCLI(t, "pull", "--due", "--wiki", dir)
 	answer("Remove the lock?", "\r") // the default is no
 	answer("rerun with --force", "")
 	if read(t, lock) != held || !strings.Contains(screen(), "locked by bob@elsewhere") {
@@ -73,7 +73,7 @@ func TestHeldLockCanBeRemovedFromThePrompt(t *testing.T) {
 	}
 
 	// Someone else takes the lock while the person decides.
-	_, answer, _ = startCLI(t, "pull", "--wiki", dir)
+	_, answer, _ = startCLI(t, "pull", "--due", "--wiki", dir)
 	answer("Remove the lock?", "")
 	other := strings.Replace(held, "bob", "eve", 1)
 	write(t, lock, other)
@@ -84,7 +84,7 @@ func TestHeldLockCanBeRemovedFromThePrompt(t *testing.T) {
 	}
 
 	write(t, lock, held+"title = \"a claim\"\n")
-	_, answer, wait := startCLI(t, "pull", "--wiki", dir)
+	_, answer, wait := startCLI(t, "pull", "--due", "--wiki", dir)
 	answer("A session is open, held by bob@elsewhere", "")
 	answer("abandon that session?", "y")
 	answer("Removed the lock held by bob@elsewhere", "")
@@ -151,7 +151,7 @@ func TestAgentAtATerminalIsOfferedNothing(t *testing.T) {
 	fails("not removed", "sources", "remove", "sum-RFC")
 	lock := filepath.Join(dir, ".loremd", "lock")
 	write(t, lock, "holder = \"bob\"\n")
-	fails("rerun with --force", "pull")
+	fails("rerun with --force", "pull", "--due")
 	if err := os.Remove(lock); err != nil {
 		t.Fatal(err)
 	}

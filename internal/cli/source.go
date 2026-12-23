@@ -164,7 +164,7 @@ func addCmd() *cobra.Command {
 				var left []pendingSource
 				left, agentErr = pullWithAgent(cmd, w, []pendingSource{{name, needs.Round}})
 				if len(left) > 0 {
-					fmt.Fprintf(out, "Added %s. It isn't pulled yet: 1 source needs the agent (loremd pull --pending)\n", name)
+					fmt.Fprintf(out, "Added %s. It isn't pulled yet: 1 source needs the agent (loremd pull --pending --due)\n", name)
 					return agentErr
 				}
 			}
@@ -355,11 +355,17 @@ func visible(s string) string {
 }
 
 func pullCmd() *cobra.Command {
-	var force, pending, deliver bool
+	var due, force, pending, deliver bool
 	cmd := &cobra.Command{
 		Use:   "pull [source]",
-		Short: "Pull what's due from every source, or pull one source now",
-		Long: `Pull what's due from every source, or pull one source now.
+		Short: "Pull what's due (--due), or pull one source now",
+		Long: `Pull what's due from every source, or pull one source now, due or not:
+
+  loremd pull --due
+  loremd pull <source>
+
+With neither, loremd asks at a terminal. Without one, or when an agent is the caller,
+it's an error.
 
 Some sources can only be reached by the agent, through MCP. At a terminal, loremd runs
 your agent command to finish those (loremd ingest --help describes it). The agent must
@@ -369,7 +375,7 @@ be allowed to use the source's MCP tools: allow them in the agent command, such 
 Without a terminal, or when an agent is the caller, a pull writes nothing for those and
 counts them. The calling agent finishes them in two steps:
 
-  loremd pull --pending [source]   prints the calls to make, as JSON:
+  loremd pull --pending <source>   prints the calls to make, as JSON (or --pending --due):
       [{"source": ..., "calls": [{"tool": ..., "arguments": {...}}], "state": ...}]
   loremd pull --deliver <source>   reads what the calls returned, as JSON on stdin:
       {"results": [{"tool": ..., "arguments": {...}, "result": ...}], "state": ...}
@@ -382,11 +388,20 @@ prints another round of calls in the same form as --pending.`,
 			if err != nil {
 				return err
 			}
+			if due && len(args) > 0 {
+				return errors.New("pass --due or a source, not both")
+			}
+			if pending && !due && len(args) == 0 {
+				return errors.New("--pending needs --due or a source")
+			}
 			if pending {
 				return printPending(cmd, w, args)
 			}
 			var delivery connector.Delivery
 			if deliver {
+				if len(args) == 0 && interactive() && calledByAgent() {
+					return errors.New("missing the source (an agent is never prompted)")
+				}
 				s, err := pickSource(w, args)
 				if err != nil {
 					return err
@@ -399,6 +414,10 @@ prints another round of calls in the same form as --pending.`,
 				if delivery, err = readDelivery(cmd.InOrStdin()); err != nil {
 					return err
 				}
+			} else if !due && len(args) == 0 {
+				if args, err = askPull(w); err != nil {
+					return err
+				}
 			}
 			if err := lock(cmd, w, "pull", force); err != nil {
 				return err
@@ -408,7 +427,7 @@ prints another round of calls in the same form as --pending.`,
 
 			now := time.Now()
 			var failed failures
-			due, err := sourcesToPull(cmd, w, args, now, &failed)
+			srcs, err := sourcesToPull(cmd, w, args, now, &failed)
 			if err != nil {
 				return err
 			}
@@ -416,14 +435,14 @@ prints another round of calls in the same form as --pending.`,
 			var pulled, unapproved []string
 			var pulledSrcs []*wiki.Source
 			var waiting []pendingSource
-			if len(due) == 0 && len(failed) == 0 {
+			if len(srcs) == 0 && len(failed) == 0 {
 				fmt.Fprintln(out, "Nothing is due.")
 				return nil
 			}
 			// Ask for every approval before pulling anything, so quitting at a
 			// prompt leaves no pulled source uncommitted.
 			ready := map[*wiki.Source]connector.Connector{}
-			for _, s := range due {
+			for _, s := range srcs {
 				c, err := connector.Get(s.SourceKind)
 				if err != nil {
 					failed.add(cmd, s, err)
@@ -441,7 +460,7 @@ prints another round of calls in the same form as --pending.`,
 					unapproved = append(unapproved, s.Name)
 				}
 			}
-			for _, s := range due {
+			for _, s := range srcs {
 				c, ok := ready[s]
 				if !ok {
 					continue
@@ -489,16 +508,16 @@ prints another round of calls in the same form as --pending.`,
 			case len(waiting) > 0 && deliver:
 				return printCalls(out, waiting)
 			case len(waiting) == 1 && len(args) == 1:
-				// A source pulled by name may not be due, and a plain --pending lists only what's due.
+				// A source pulled by name may not be due, and --pending --due lists only what's due.
 				fmt.Fprintf(out, "1 source needs the agent (loremd pull --pending %q): %s\n", args[0], waiting[0].Source)
 			case len(waiting) == 1:
-				fmt.Fprintf(out, "1 source needs the agent (loremd pull --pending): %s\n", waiting[0].Source)
+				fmt.Fprintf(out, "1 source needs the agent (loremd pull --pending --due): %s\n", waiting[0].Source)
 			case len(waiting) > 1:
 				var names []string
 				for _, p := range waiting {
 					names = append(names, p.Source)
 				}
-				fmt.Fprintf(out, "%d sources need the agent (loremd pull --pending): %s\n", len(waiting), strings.Join(names, ", "))
+				fmt.Fprintf(out, "%d sources need the agent (loremd pull --pending --due): %s\n", len(waiting), strings.Join(names, ", "))
 			}
 			if len(failed) > 0 && deliver {
 				return fmt.Errorf("%s wasn't pulled", failed[0])
@@ -506,11 +525,30 @@ prints another round of calls in the same form as --pending.`,
 			return errors.Join(agentErr, failed.err())
 		},
 	}
+	cmd.Flags().BoolVar(&due, "due", false, "pull what's due from every source")
 	cmd.Flags().BoolVar(&force, "force", false, "remove another holder's lock first, printing whose it was")
 	cmd.Flags().BoolVar(&pending, "pending", false, "print the calls the agent must make, as JSON, and change nothing")
 	cmd.Flags().BoolVar(&deliver, "deliver", false, "finish pulling a source with the results of the agent's calls, as JSON on stdin")
 	cmd.MarkFlagsMutuallyExclusive("pending", "deliver")
+	cmd.MarkFlagsMutuallyExclusive("due", "deliver")
 	return cmd
+}
+
+// askPull asks a person which pull they meant: the source to pull, or none for what's due.
+func askPull(w *wiki.Wiki) ([]string, error) {
+	if !person() {
+		return nil, errors.New("say what to pull: loremd pull --due, or loremd pull <source>")
+	}
+	const whatsDue = "What's due"
+	what, err := askSelect("Pull what?", []string{whatsDue, "One source"})
+	if err != nil || what == whatsDue {
+		return nil, err
+	}
+	s, err := pickSource(w, nil)
+	if err != nil {
+		return nil, err
+	}
+	return []string{s.Name}, nil
 }
 
 // failures names the sources that failed in one pull.
