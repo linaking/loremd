@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
@@ -28,8 +29,8 @@ func sourcesCmd() *cobra.Command {
 				fmt.Fprintln(cmd.OutOrStdout(), "No sources.")
 				return nil
 			}
-			tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
-			fmt.Fprintln(tw, "NAME\tKIND\tTARGET\tINTERVAL\tSTATE\tPULLED")
+			headers := []string{"NAME", "KIND", "TARGET", "INTERVAL", "STATE", "PULLED"}
+			var rows [][]string
 			for _, s := range srcs {
 				state, pulled := "shipped", s.Pulled
 				if s.Proposed {
@@ -38,7 +39,16 @@ func sourcesCmd() *cobra.Command {
 				if pulled == "" {
 					pulled = "never"
 				}
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", s.Name, s.SourceKind, s.Target, s.Interval, state, pulled)
+				rows = append(rows, []string{visible(s.Name), visible(s.SourceKind), visible(s.Target), visible(s.Interval), state, visible(pulled)})
+			}
+			out := cmd.OutOrStdout()
+			if width, ok := styled(out); ok {
+				printTable(out, width, headers, rows)
+				return nil
+			}
+			tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+			for _, row := range append([][]string{headers}, rows...) {
+				fmt.Fprintln(tw, strings.Join(row, "\t"))
 			}
 			return tw.Flush()
 		},
@@ -61,7 +71,16 @@ func pickSource(w *wiki.Wiki, args []string) (*wiki.Source, error) {
 		if len(names) == 0 {
 			return "", errors.New("no sources yet")
 		}
-		return askSelect("Which source?", names)
+		// A select shows its options as they are, so offer the quoted names.
+		shown := make([]string, len(names))
+		for i, n := range names {
+			shown[i] = visible(n)
+		}
+		chosen, err := askSelect("Which source?", shown)
+		if err != nil {
+			return "", err
+		}
+		return names[slices.Index(shown, chosen)], nil
 	})
 	if err != nil {
 		return nil, err
@@ -118,7 +137,7 @@ func sourcesEditCmd() *cobra.Command {
 			if _, _, err := w.Commit("edit", s.Name); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Edited %s\n", s.Name)
+			fmt.Fprintf(cmd.OutOrStdout(), "Edited %s\n", visible(s.Name))
 			if target != "" {
 				fmt.Fprintf(cmd.OutOrStdout(), "Run loremd pull %q to pull the new target now.\n", s.Name)
 			}
@@ -211,7 +230,7 @@ func sourcesRemoveCmd() *cobra.Command {
 			if _, _, err := w.Commit("remove", s.Name); err != nil {
 				return err
 			}
-			fmt.Fprintf(out, "Removed %s and %s\n", s.Name, s.Raw)
+			fmt.Fprintf(out, "Removed %s and %s\n", visible(s.Name), visible(s.Raw))
 			if len(links) > 0 {
 				fmt.Fprintln(out, "Those links are now broken; loremd lint reports them.")
 			}

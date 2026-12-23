@@ -449,13 +449,15 @@ func TestConnectorsSameAtTerminal(t *testing.T) {
 
 	screen, _, wait := startCLI(t, "connectors")
 	wait()
-	// The reader may still be draining the terminal after loremd exits.
-	var got string
+	// The reader may still be draining the terminal after loremd exits. A table
+	// at a terminal wraps paths, so look for what isn't one.
 	for range 100 {
-		if got = strings.ReplaceAll(screen(), "\r\n", "\n"); got == piped {
-			return
+		if strings.Contains(screen(), "shadowed by built-in") && strings.Contains(screen(), "┘") {
+			break
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Errorf("at a terminal:\n%q\npiped:\n%q", got, piped)
+	if got := screen(); !strings.Contains(got, "rejected: exited with an error") || strings.Contains(got, "s3cret") {
+		t.Errorf("at a terminal:\n%q", got)
+	}
 }
