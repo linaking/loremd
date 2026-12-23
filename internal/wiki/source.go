@@ -364,12 +364,22 @@ func setFrontmatter(path string, kv []field) error {
 	return os.WriteFile(path, []byte("---\n"+out.String()+"---\n"+body), 0o644)
 }
 
+// bannedNameChars can't be in a page name: they break a filename or a wikilink.
+const bannedNameChars = `/\:[]#^|`
+
 // ValidName checks a page name works as a filename and inside a wikilink.
 func ValidName(name string) error {
-	if strings.TrimSpace(name) == "" || strings.HasPrefix(name, ".") || strings.ContainsAny(name, `/\:[]#^|`) {
+	if strings.TrimSpace(name) == "" || strings.HasPrefix(name, ".") || strings.ContainsAny(name, bannedNameChars) {
 		return fmt.Errorf("%q can't be a page name: it must be non-empty, not start with a dot, and not contain / \\ : [ ] # ^ |", name)
 	}
 	return nil
+}
+
+// AsName turns s into a valid page name, or "" if nothing is left: the
+// characters a page name can't hold become spaces, and leading dots go.
+func AsName(s string) string {
+	words := strings.FieldsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune(bannedNameChars, r) })
+	return strings.TrimLeft(strings.Join(words, " "), ". ")
 }
 
 // Slug turns a page name into its raw folder name: lowercase letters and digits joined by dashes.

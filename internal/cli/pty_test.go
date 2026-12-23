@@ -108,6 +108,28 @@ func TestAddAtSilentTerminal(t *testing.T) {
 	}
 }
 
+// TestAddSaysWhyANameWontDo types an invalid name, then a taken one, at the
+// summary page name prompt, and checks each gets its own reason (#39).
+func TestAddSaysWhyANameWontDo(t *testing.T) {
+	env(t)
+	installFixture(t)
+	dir := newWiki(t, "w")
+	write(t, filepath.Join(dir, "entity", "taken.md"), "---\nkind: entity\n---\n")
+
+	const clear = "\x15" // Ctrl+U clears the suggested name
+	screen, answer, wait := startCLI(t, "add", "fixture", "a/b", "--wiki", dir, "--once", "--proposed=false", "--yes")
+	answer(`can't be a page name`, clear+"x:y\r")
+	answer(`"x:y" can't be a page name`, clear+"taken\r")
+	answer(`"taken" is taken. Try another`, clear+"fresh\r")
+	wait()
+	if strings.Contains(screen(), `"a/b" is taken`) {
+		t.Errorf("an invalid title was reported as taken:\n%q", screen())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "summary", "fresh.md")); err != nil {
+		t.Errorf("summary page not named fresh: %v; output:\n%q", err, screen())
+	}
+}
+
 // TestTodoPickerMarksDone picks the second todo at a terminal.
 func TestTodoPickerMarksDone(t *testing.T) {
 	env(t)

@@ -91,7 +91,7 @@ The architecture decisions behind loremd, settled on 2026-12-21. Each one traces
 
 21. **Unresolved conflicts persist as todos.** When precedence doesn't settle a conflict (principle 2), ingest reports it and also records it as a todo in a `## Conflicts` section of the page involved, for example `- [ ] Conflict: [[RFC 12]] says X; [[Payments architecture]] says Y`. It stays in `loremd todo` until someone settles it, usually with a stated claim.
 22. **Removing a source deletes its summary page and its raw copies,** with git history as the only record. A forced removal of a source that's still cited leaves broken citations, which `lint` reports (action 8).
-23. **Summary page names default to the source's title.** If that name is taken, `add` prompts for another, suggesting "<title> (source)". In non-interactive mode it uses the suggestion, and fails asking for `--name` if there's no title or the suggestion is taken too (action 3).
+23. **Summary page names default to the source's title.** If that name is taken, or isn't a valid page name, `add` prompts for another and says which: a name that's taken, or one holding a character page names can't have (`/ \ : [ ] # ^ |`, or a leading dot). It suggests the title with those characters turned into spaces, or, if that's taken too, that plus " (source)". In non-interactive mode it uses the suggestion, and fails asking for `--name` if there's no title or both are taken (action 3).
 
 ## Defaults and distribution
 

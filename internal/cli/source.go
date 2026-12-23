@@ -187,40 +187,68 @@ func intervalFlag(every string, once bool) (string, error) {
 }
 
 // sourceName is the summary page's name: the source's title, or when that's
-// taken, a name asked for at a terminal or "<title> (source)" without one
-// (architecture decision 23).
+// taken or invalid, a name asked for at a terminal or, without one, the first
+// free of the title as a valid name and that plus " (source)" (architecture decision 23).
 func sourceName(w *wiki.Wiki, title string) (string, error) {
-	free := func(name string) (bool, error) {
-		if wiki.ValidName(name) != nil {
-			return false, nil
-		}
-		taken, err := w.NameTaken(name)
-		return !taken, err
-	}
-	if ok, err := free(title); ok || err != nil {
+	problem, err := nameProblem(w, title)
+	if problem == "" || err != nil {
 		return title, err
 	}
-	suggestion, prompt := "", "Name for the summary page"
-	if title != "" {
-		suggestion, prompt = title+" (source)", fmt.Sprintf("%q is taken. Name for the summary page", title)
+	var tried []string
+	if base := wiki.AsName(title); base == title {
+		tried = []string{base + " (source)"}
+	} else if base != "" {
+		tried = []string{base, base + " (source)"}
+	}
+	free := ""
+	for _, name := range tried {
+		p, err := nameProblem(w, name)
+		if err != nil {
+			return "", err
+		}
+		if p == "" {
+			free = name
+			break
+		}
 	}
 	if interactive() {
+		suggestion, prompt := free, "Name for the summary page"
+		if suggestion == "" && len(tried) > 0 {
+			suggestion = tried[len(tried)-1]
+		}
+		if title != "" {
+			prompt = problem + ". Name for the summary page"
+		}
 		// Ask until the name is free, so the user never confirms a name AddSource will refuse.
 		for {
 			name, err := askString(prompt, suggestion)
-			if ok, ferr := free(name); err != nil || ferr != nil || ok {
-				return name, errors.Join(err, ferr)
+			if err != nil {
+				return "", err
 			}
-			suggestion, prompt = name, fmt.Sprintf("%q is taken or isn't a valid page name. Try another", name)
+			if problem, err = nameProblem(w, name); problem == "" || err != nil {
+				return name, err
+			}
+			suggestion, prompt = name, problem+". Try another"
 		}
 	}
 	if title == "" {
 		return "", errors.New("the source has no title; pass --name")
 	}
-	if ok, err := free(suggestion); ok || err != nil {
-		return suggestion, err
+	if free == "" {
+		return "", fmt.Errorf("no free name for the summary page (tried %q); pass --name", append([]string{title}, tried...))
 	}
-	return "", fmt.Errorf("no free name for the summary page (tried %q and %q); pass --name", title, suggestion)
+	return free, nil
+}
+
+// nameProblem says why a new source can't use name, or "" if it can.
+func nameProblem(w *wiki.Wiki, name string) (string, error) {
+	if err := wiki.ValidName(name); err != nil {
+		return err.Error(), nil
+	}
+	if taken, err := w.NameTaken(name); taken || err != nil {
+		return fmt.Sprintf("%q is taken", name), err
+	}
+	return "", nil
 }
 
 const unapprovedHint = "not approved on this machine. A person can approve it by running `loremd pull <source>` in a terminal."
