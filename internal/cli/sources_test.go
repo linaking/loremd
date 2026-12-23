@@ -37,8 +37,12 @@ func TestSourcesListsEditsAndRemoves(t *testing.T) {
 	if _, err := run(t, "sources", "edit", "sum-RFC", "--wiki", dir, "--every", "soon"); err == nil {
 		t.Error("a bad interval was accepted")
 	}
+	before := commitCount(t, dir)
 	if out, err := run(t, "sources", "edit", "sum-RFC", "--wiki", dir); err == nil || !strings.Contains(out, "missing") {
 		t.Errorf("edit with nothing to change: want a missing error, got %v:\n%s", err, out)
+	}
+	if commitCount(t, dir) != before || git(t, dir, "status", "--porcelain") != "" {
+		t.Error("edit with nothing to change changed the wiki")
 	}
 
 	// A page citing it blocks removal, listing where.
@@ -53,7 +57,7 @@ func TestSourcesListsEditsAndRemoves(t *testing.T) {
 		t.Fatal("failed remove deleted the page")
 	}
 
-	before := commitCount(t, dir)
+	before = commitCount(t, dir)
 	mustRun(t, "sources", "remove", "sum-RFC", "--wiki", dir, "--force")
 	for _, p := range []string{page, filepath.Join(dir, "raw", "sum-rfc")} {
 		if _, err := os.Stat(p); !os.IsNotExist(err) {

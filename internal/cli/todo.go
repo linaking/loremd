@@ -73,10 +73,16 @@ func todoCmd() *cobra.Command {
 		},
 	}
 	cmd.AddCommand(&cobra.Command{
-		Use:   "done <page>:<line>",
+		Use:   "done [<page>:<line>]",
 		Short: "Mark a todo done and commit, like loremd commit",
-		Args:  cobra.ExactArgs(1),
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 0 {
+				if !interactive() {
+					return missing("the todo, as <page>:<line>")
+				}
+				return cmd.Parent().RunE(cmd, args) // loremd todo's picker
+			}
 			i := strings.LastIndex(args[0], ":")
 			line, err := strconv.Atoi(args[0][i+1:])
 			if i < 0 || err != nil || line < 1 {

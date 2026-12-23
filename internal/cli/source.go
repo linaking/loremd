@@ -214,13 +214,7 @@ func askAdd(cmd *cobra.Command, args []string, every, branch *string, track, pro
 
 	if once, _ := flags.GetBool("once"); *every == "" && !once {
 		*every = "once"
-		questions = append(questions, question{field: input(`Pull again every (for example 4w or 7d), or "once"`, every).Validate(func(s string) error {
-			if s == "" && accessible() {
-				return nil // takes the default
-			}
-			_, err := wiki.ParseInterval(s)
-			return err
-		})})
+		questions = append(questions, question{field: intervalInput(every)})
 	}
 	if !flags.Changed("proposed") {
 		questions = append(questions, question{field: huh.NewConfirm().Title("Does it describe a proposed change, rather than what exists?").Value(proposed)})
@@ -233,6 +227,16 @@ func askAdd(cmd *cobra.Command, args []string, every, branch *string, track, pro
 		*track, *branch = true, tracked
 	}
 	return answers, nil
+}
+
+func intervalInput(v *string) *huh.Input {
+	return input(`Pull again every (for example 4w or 7d), or "once"`, v).Validate(func(s string) error {
+		if s == "" && accessible() {
+			return nil // takes the default
+		}
+		_, err := wiki.ParseInterval(s)
+		return err
+	})
 }
 
 // addSourceDocument is the document that tells an agent how to add a source, with
@@ -359,9 +363,6 @@ Hand "state" back as it was printed, if it was. --deliver either pulls the sourc
 prints another round of calls in the same form as --pending.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
-			if deliver && len(args) == 0 {
-				return errors.New("--deliver needs the source's name")
-			}
 			w, err := resolve(cmd)
 			if err != nil {
 				return err
@@ -371,6 +372,14 @@ prints another round of calls in the same form as --pending.`,
 			}
 			var delivery connector.Delivery
 			if deliver {
+				s, err := pickSource(w, args)
+				if err != nil {
+					return err
+				}
+				args = []string{s.Name}
+				if interactive() {
+					fmt.Fprintln(cmd.ErrOrStderr(), "Paste the results as JSON, then press Ctrl+D.")
+				}
 				// Read before locking, so a slow agent doesn't hold the lock.
 				if delivery, err = readDelivery(cmd.InOrStdin()); err != nil {
 					return err
