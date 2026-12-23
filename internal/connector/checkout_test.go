@@ -111,13 +111,13 @@ func TestUntrackedCheckoutIsReadFromDisk(t *testing.T) {
 		{"//docs/x.log", nil},
 		{"//doc", nil},
 	} {
-		p, err := Git{}.Preview(Request{Target: repo + tc.path})
+		p, err := (&Git{}).Preview(Request{Target: repo + tc.path})
 		if (err != nil) != (tc.want == nil) || !slices.Equal(p.Files, tc.want) {
 			t.Errorf("%q: got %q, %v; want %q", tc.path, p.Files, err, tc.want)
 		}
 	}
 	dir := t.TempDir()
-	if p, err := (Git{}).Pull(Request{Target: repo + "//docs", Dir: dir}); err != nil || !p.Complete {
+	if p, err := (&Git{}).Pull(Request{Target: repo + "//docs", Dir: dir}); err != nil || !p.Complete {
 		t.Fatalf("pull: %+v, %v", p, err)
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "a.md")); string(b) != "edited\n" {
@@ -129,14 +129,14 @@ func TestUntrackedCheckoutIsReadFromDisk(t *testing.T) {
 
 	// A folder of the checkout isn't its top, and a tracked folder swapped for a
 	// symlink must not lead outside.
-	if _, err := (Git{}).Preview(Request{Target: repo + "/docs"}); err == nil || !strings.Contains(err.Error(), "//") {
+	if _, err := (&Git{}).Preview(Request{Target: repo + "/docs"}); err == nil || !strings.Contains(err.Error(), "//") {
 		t.Errorf("a folder inside a checkout: %v", err)
 	}
 	os.RemoveAll(filepath.Join(repo, "swapped"))
 	if err := os.Symlink(secret, filepath.Join(repo, "swapped")); err != nil {
 		t.Fatal(err)
 	}
-	if p, err := (Git{}).Preview(Request{Target: repo + "//swapped"}); err == nil {
+	if p, err := (&Git{}).Preview(Request{Target: repo + "//swapped"}); err == nil {
 		t.Errorf("followed a symlink out of the checkout: %q", p.Files)
 	}
 }
@@ -165,7 +165,7 @@ func TestTrackingFollowsTheOriginAndLeavesTheCheckoutAlone(t *testing.T) {
 	pull := func(branch string, last Pull) (Pull, string) {
 		t.Helper()
 		dir := t.TempDir()
-		p, err := Git{}.Pull(Request{Target: repo + "#" + branch + "//docs", Dir: dir, PullRecord: last.PullRecord})
+		p, err := (&Git{}).Pull(Request{Target: repo + "#" + branch + "//docs", Dir: dir, PullRecord: last.PullRecord})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -188,7 +188,7 @@ func TestTrackingFollowsTheOriginAndLeavesTheCheckoutAlone(t *testing.T) {
 		t.Errorf("dev: pulled %q", got)
 	}
 	for _, bad := range []string{"nope", "*", "main:refs/heads/mine", ""} {
-		if _, err := (Git{}).Preview(Request{Target: repo + "#" + bad}); err == nil {
+		if _, err := (&Git{}).Preview(Request{Target: repo + "#" + bad}); err == nil {
 			t.Errorf("branch %q was accepted", bad)
 		}
 	}

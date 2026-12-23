@@ -580,3 +580,41 @@ func TestDoneChangesNothingIfOneTodoIsntOpen(t *testing.T) {
 		t.Errorf("changed:\n%s", s)
 	}
 }
+
+func TestAddClonesOnceAndRemovesTheClone(t *testing.T) {
+	env(t)
+	repo := t.TempDir()
+	git(t, repo, "init", "-q")
+	os.WriteFile(filepath.Join(repo, "a.md"), []byte("a\n"), 0o644)
+	git(t, repo, "add", "a.md")
+	git(t, repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "a")
+	t.Chdir(newWiki(t, "w"))
+	// A remote URL needs no approval, so add goes on to pull; git reads it from repo.
+	const url = "https://example.invalid/r"
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "url.file://"+repo+".insteadOf")
+	t.Setenv("GIT_CONFIG_VALUE_0", url)
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	clones := func() []string {
+		m, _ := filepath.Glob(filepath.Join(tmp, "loremd-git-*"))
+		return m
+	}
+	if out, err := run(t, "add", "git", url, "--once"); err == nil {
+		t.Fatalf("added without --yes: %s", out)
+	}
+	if left := clones(); left != nil {
+		t.Errorf("declined add left %q", left)
+	}
+	trace := filepath.Join(t.TempDir(), "trace")
+	t.Setenv("GIT_TRACE", trace)
+	if out := mustRun(t, "add", "git", url, "--once", "--yes"); !strings.Contains(out, "and pulled it") {
+		t.Fatalf("not pulled: %s", out)
+	}
+	if log, err := os.ReadFile(trace); err != nil || strings.Count(string(log), "built-in: git clone ") != 1 {
+		t.Errorf("want one clone (%v):\n%s", err, log)
+	}
+	if left := clones(); left != nil {
+		t.Errorf("add left %q", left)
+	}
+}

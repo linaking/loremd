@@ -3,6 +3,7 @@ package connector
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -76,7 +77,7 @@ func TestHandshake(t *testing.T) {
 func TestBuiltInsWinAndKindsNeverNamePaths(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "ran")
 	path := script(t, "git", "touch "+marker+`; echo '{"protocol":1}'`)
-	if c, err := Get("git"); err != nil || c != (Git{}) {
+	if c, err := Get("git"); err != nil || reflect.TypeOf(c) != reflect.TypeOf(&Git{}) {
 		t.Fatalf("got %T, %v", c, err)
 	}
 	if _, err := os.Stat(marker); err == nil {

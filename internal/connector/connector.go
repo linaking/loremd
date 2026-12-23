@@ -91,7 +91,7 @@ type Approvable interface {
 }
 
 // builtins are the built-in connectors by source kind.
-var builtins = map[string]Connector{"git": Git{}, "command": Command{}, "file": File{}}
+var builtins = map[string]Connector{"git": &Git{}, "command": Command{}, "file": File{}}
 
 // sourceKinds is the order to offer them in: git first, as the one whose remote repos need no approval.
 var sourceKinds = []string{"git", "command", "file"}
@@ -119,8 +119,12 @@ func NeedsApproval(sourceKind, target string) bool {
 }
 
 // Get returns the connector for a source kind: a built-in, or else the
-// executable on PATH named for it, once it passes the handshake.
+// executable on PATH named for it, once it passes the handshake. A connector
+// that's an io.Closer holds files until it's closed.
 func Get(sourceKind string) (Connector, error) {
+	if sourceKind == "git" {
+		return &Git{}, nil // its own, as it keeps a clone from preview to pull
+	}
 	if c, ok := builtins[sourceKind]; ok {
 		return c, nil
 	}
