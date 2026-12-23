@@ -45,7 +45,7 @@ func NewRoot() *cobra.Command {
 		}
 		slog.SetDefault(slog.New(h))
 	}
-	root.AddCommand(initCmd(), addCmd(), pullCmd(), ingestCmd(), queryCmd(), fileCmd(), stateCmd(), sourcesCmd(), connectorsCmd(), schemaCmd(), wikiCmd(), lintCmd(), commitCmd(), todoCmd(), skillCmd())
+	root.AddCommand(initCmd(), addCmd(), pullCmd(), ingestCmd(), queryCmd(), fileCmd(), stateCmd(), sourcesCmd(), renameCmd(), connectorsCmd(), schemaCmd(), wikiCmd(), lintCmd(), commitCmd(), todoCmd(), skillCmd())
 	return root
 }
 

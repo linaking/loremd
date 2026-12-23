@@ -281,6 +281,21 @@ func TestSourcesEditPromptsForTheChange(t *testing.T) {
 	check("proposed: false\n")
 }
 
+func TestRenamePromptsForThePageAndTitle(t *testing.T) {
+	env(t)
+	dir := newWiki(t, "w")
+	write(t, filepath.Join(dir, "entity", "ent-Ledger.md"), "---\nkind: entity\n---\n")
+	git(t, dir, "add", "--all")
+	git(t, dir, "commit", "-qm", "page")
+	_, answer, wait := startCLI(t, "rename", "--wiki", dir)
+	answer("Which page?", "\r")
+	answer("New title", "Books\r")
+	wait()
+	if inHead(t, dir, "entity/ent-Books.md") == "" {
+		t.Error("the page wasn't renamed")
+	}
+}
+
 // TestDeliverPromptsForTheSource pastes the results after picking the source.
 func TestDeliverPromptsForTheSource(t *testing.T) {
 	env(t)

@@ -125,8 +125,11 @@ Some connectors reach their source through an MCP server, which only the agent c
 | Bring the wiki up to date | `loremd pull --due`, then `loremd ingest` |
 | Record something you know that isn't written down | `loremd state "<what you know>"` |
 | See, change or remove sources | `loremd sources`, `loremd sources edit`, `loremd sources remove` |
+| Rename a page or source | `loremd rename <page name> "<new title>"` |
 | Check citations and links | `loremd lint`, or `loremd lint --llm` to look for contradictions too |
 | See open todos | `loremd todo` |
+
+`rename` takes a page's name, such as `ent-Payments`, and its new title. It updates links, `parent` fields and citations, moves a source's raw folder without pulling again, and commits once. Commit your own edits first: it refuses to run while there are any.
 
 At a terminal, loremd asks for whatever you leave out. The keys are shown under each question: `shift+tab` goes back in `add`, and `/` filters a list. Set `ACCESSIBLE=1` for plain-text prompts that work with a screen reader; those can't go back, and take a claim as one line.
 
