@@ -80,6 +80,14 @@ loremd add url https://docs.yugabyte.com/stable/architecture/ --every 4w
 
 A pull keeps a markdown or plain text response as is, uses a markdown version the page advertises on its own host, and otherwise converts the page's `<main>` or `<article>`. You approve each host once on each machine, at a terminal, and nothing is requested before that. A page behind a login or built by JavaScript needs a connector instead.
 
+A site's [llms.txt](https://llmstxt.org/) can be added as an index of its docs:
+
+```sh
+loremd add url https://docs.yugabyte.com/llms.txt --index --every 4w
+```
+
+It's pulled on its schedule but never ingested. When the wiki can't answer a question, the agent follows the index's links with `loremd fetch`, gives you the page that covers it, and asks whether to ingest it.
+
 Run `loremd connectors` to see the other source kinds.
 
 ## 4. Ingest it

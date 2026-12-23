@@ -118,6 +118,9 @@ func (w *Wiki) NextBatch() ([]Item, []Batch, error) {
 	var batches []Batch
 	var total int64
 	for _, s := range srcs {
+		if s.Index {
+			continue // its links never become pages or claims
+		}
 		files, err := w.rawFiles(s)
 		if err != nil {
 			return nil, nil, err

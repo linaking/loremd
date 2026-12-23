@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,8 +24,8 @@ import (
 )
 
 func addCmd() *cobra.Command {
-	var title, every, branch string
-	var once, proposed, yes, force, print, track bool
+	var title, every, branch, description string
+	var once, proposed, yes, force, print, track, index bool
 	cmd := &cobra.Command{
 		Use:   "add [source-kind] [target]",
 		Short: "Preview a source, confirm, write its summary page and pull it",
@@ -34,7 +36,13 @@ the url kind reads one web page as markdown:
 
   loremd add url https://example.com/docs/ --every 4w
 
-A person approves each host once on this machine, and nothing is requested before.`,
+A person approves each host once on this machine, and nothing is requested before.
+
+With --index, a url source is a link index such as an llms.txt. It's pulled like any
+source but never ingested: a query the wiki can't answer follows its links to the
+page to ingest.
+
+  loremd add url https://example.com/llms.txt --index --every 4w`,
 		Args: cobra.MaximumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			if print && len(args) > 0 {
@@ -59,6 +67,11 @@ A person approves each host once on this machine, and nothing is requested befor
 				if args, err = askAdd(cmd, args, &every, &branch, &track, &proposed); err != nil {
 					return err
 				}
+				if len(args) > 1 && args[0] == "url" && !cmd.Flags().Changed("index") {
+					if index, err = askIndex(args[1]); err != nil {
+						return err
+					}
+				}
 			}
 			if len(args) < 1 {
 				return missing("the source kind")
@@ -75,6 +88,12 @@ A person approves each host once on this machine, and nothing is requested befor
 				return missing("the target")
 			}
 			target := args[1]
+			if index && sourceKind != "url" {
+				return errors.New("--index is only for a url source")
+			}
+			if description != "" && !index {
+				return errors.New("--description needs --index; ingest writes every other source's")
+			}
 			if track {
 				if sourceKind != "git" {
 					return errors.New("--track is only for a git source")
@@ -133,7 +152,8 @@ A person approves each host once on this machine, and nothing is requested befor
 				}
 			}
 
-			src := &wiki.Source{SourceKind: sourceKind, Target: target, Interval: interval, Proposed: proposed}
+			src := &wiki.Source{SourceKind: sourceKind, Target: target, Interval: interval, Proposed: proposed,
+				Index: index, Description: oneLine(description)}
 			if err := w.AddSource(title, src); err != nil {
 				return err
 			}
@@ -178,6 +198,8 @@ A person approves each host once on this machine, and nothing is requested befor
 	cmd.Flags().BoolVar(&proposed, "proposed", false, "the source describes a proposed change, not what exists")
 	cmd.Flags().BoolVar(&track, "track", false, "for a git source that's a local checkout: follow a branch of its origin, not the files on disk")
 	cmd.Flags().StringVar(&branch, "branch", "main", "the branch --track follows")
+	cmd.Flags().BoolVar(&index, "index", false, "for a url source that's a link index, such as an llms.txt: pull it, but never ingest it")
+	cmd.Flags().StringVar(&description, "description", "", "with --index, what the index covers (default: its title and summary)")
 	cmd.Flags().BoolVar(&yes, "yes", false, "add without asking to confirm the preview")
 	cmd.Flags().BoolVar(&force, "force", false, "remove another holder's lock first, printing whose it was")
 	cmd.Flags().BoolVar(&print, "print", false, "print the instructions for an agent adding a source, and add nothing")
@@ -273,6 +295,14 @@ func askAdd(cmd *cobra.Command, args []string, every, branch *string, track, pro
 		*track, *branch = true, tracked
 	}
 	return answers, nil
+}
+
+// askIndex asks whether a url source is a link index, offering yes for an llms.txt.
+func askIndex(target string) (bool, error) {
+	u, err := url.Parse(target)
+	index := err == nil && path.Base(u.Path) == "llms.txt"
+	err = ask(question{field: huh.NewConfirm().Title("Is it an index of links, to follow and never ingest?").Value(&index)})
+	return index, err
 }
 
 func intervalInput(v *string) *huh.Input {
