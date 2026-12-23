@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,10 +21,12 @@ import (
 // ConfigFile marks a directory as a wiki and holds what the CLI reads of its schema.
 const ConfigFile = "loremd.toml"
 
-// PageKind is what a page is, with a one-line description.
+// PageKind is what a page is, with a one-line description. Its abbreviation starts
+// the file name of each of its pages.
 type PageKind struct {
-	Name        string `toml:"name"`
-	Description string `toml:"description"`
+	Name         string `toml:"name"`
+	Abbreviation string `toml:"abbreviation"`
+	Description  string `toml:"description"`
 }
 
 // Config is loremd.toml, the part of the schema the CLI reads.
@@ -55,7 +58,61 @@ func Open(dir string) (*Wiki, error) {
 		}
 		return nil, fmt.Errorf("reading %s: %w", ConfigFile, err)
 	}
+	if err := w.Config.checkPageKinds(); err != nil {
+		return nil, fmt.Errorf("%s: %w", filepath.Join(root, ConfigFile), err)
+	}
 	return w, nil
+}
+
+// checkPageKinds checks that every page kind, the built-in summary included, has an
+// abbreviation that works at the start of a file name.
+func (c *Config) checkPageKinds() error {
+	for _, k := range c.PageKinds {
+		a := k.Abbreviation
+		if a == "" {
+			return fmt.Errorf("page kind %q has no abbreviation; add one, like abbreviation = \"ent\"", k.Name)
+		}
+		// A hyphen would make it unclear where the abbreviation ends and the title starts.
+		if ValidName(a) != nil || strings.TrimSpace(a) != a || strings.Contains(a, "-") {
+			return fmt.Errorf("page kind %q can't have the abbreviation %q: it must not start with a dot, start or end with a space, or contain - or any of %s", k.Name, a, bannedNameChars)
+		}
+	}
+	if c.abbreviation(SummaryPageKind) == "" {
+		return fmt.Errorf("no page kind %q; add it back, with an abbreviation", SummaryPageKind)
+	}
+	return nil
+}
+
+// abbreviation is a page kind's abbreviation, or "" for a kind the schema doesn't have.
+func (c *Config) abbreviation(kind string) string {
+	for _, k := range c.PageKinds {
+		if k.Name == kind {
+			return k.Abbreviation
+		}
+	}
+	return ""
+}
+
+// PageName is the name, and so the file name, of a page of kind titled title.
+func (w *Wiki) PageName(kind, title string) string {
+	return w.Config.abbreviation(kind) + "-" + title
+}
+
+// title is a page's name without its page kind's abbreviation.
+func (w *Wiki) title(name string) string {
+	abbreviation, title, _ := strings.Cut(name, "-")
+	if title != "" && slices.ContainsFunc(w.Config.PageKinds, func(k PageKind) bool { return k.Abbreviation == abbreviation }) {
+		return title
+	}
+	return name
+}
+
+// Link is a wikilink to the page named name that shows its title.
+func (w *Wiki) Link(name string) string {
+	if title := w.title(name); title != name {
+		return "[[" + name + "|" + title + "]]"
+	}
+	return "[[" + name + "]]"
 }
 
 // Init starts a wiki in dir, committing whatever dir already holds along with
@@ -104,7 +161,7 @@ func Init(dir, name string) (_ *Wiki, err error) {
 		ConfigFile:   fmt.Sprintf(defaultConfig, hex.EncodeToString(id)),
 		"schema.md":  defaultSchema,
 		".gitignore": ".loremd/\n",
-		"log.md":     "# Log\n" + logEntry(time.Now(), "init", name, nil),
+		"log.md":     "# Log\n" + (&Wiki{}).logEntry(time.Now(), "init", name, nil),
 	}
 	for name, content := range files {
 		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o644); err != nil {
@@ -153,9 +210,9 @@ func (w *Wiki) Schema() (string, error) {
 		return "", err
 	}
 	var b strings.Builder
-	b.WriteString("# Page kinds\n\n")
+	b.WriteString("# Page kinds\n\nA page's file name is its kind's abbreviation, given in parentheses, then a hyphen and its title.\n\n")
 	for _, k := range w.Config.PageKinds {
-		fmt.Fprintf(&b, "- %s: %s\n", k.Name, k.Description)
+		fmt.Fprintf(&b, "- %s (%s): %s\n", k.Name, k.Abbreviation, k.Description)
 	}
 	b.WriteString("\n")
 	b.Write(rules)
@@ -165,28 +222,35 @@ func (w *Wiki) Schema() (string, error) {
 const defaultConfig = `id = %q
 
 # Page kinds: Karpathy's defaults plus the built-in summary page, which citations point to.
+# A page's file name is its kind's abbreviation, a hyphen and its title: ent-Payments.md.
 [[kinds]]
 name = "entity"
+abbreviation = "ent"
 description = "A person, team, system, product or other thing the domain is made of."
 
 [[kinds]]
 name = "concept"
+abbreviation = "con"
 description = "An idea, pattern or term used in the domain."
 
 [[kinds]]
 name = "comparison"
+abbreviation = "cmp"
 description = "Two or more entities or concepts set side by side."
 
 [[kinds]]
 name = "overview"
+abbreviation = "ovr"
 description = "A map of an area, pointing to the pages under it."
 
 [[kinds]]
 name = "synthesis"
+abbreviation = "syn"
 description = "A conclusion drawn across several sources or pages."
 
 [[kinds]]
 name = "summary"
+abbreviation = "sum"
 description = "Built in. The one page per source: registers it, summarizes it, and is what other pages cite."
 
 [limits]
@@ -200,9 +264,10 @@ const defaultSchema = `# Schema
 
 Rules for writing this wiki's pages. Edit them to suit the domain.
 
-- Every page starts with YAML frontmatter holding its ` + "`kind`" + `, a one-line ` + "`description`" + `, and optionally its ` + "`parent`" + ` as a wikilink, for example ` + "`parent: \"[[Payments]]\"`" + `.
-- A page's name is its filename. Names are unique across the wiki, ignoring case.
-- Link pages with name-based wikilinks: ` + "`[[Page name]]`" + `.
+- Every page starts with YAML frontmatter holding its ` + "`kind`" + `, a one-line ` + "`description`" + `, and optionally its ` + "`parent`" + ` as a wikilink, for example ` + "`parent: \"[[ent-Payments|Payments]]\"`" + `.
+- A page's name is its file name: its page kind's abbreviation, a hyphen and its title, for example ` + "`ent-Payments.md`" + `. Names are unique across the wiki, ignoring case.
+- The heading at the top of a page is its title alone: ` + "`# Payments`" + `.
+- Links point to the page's name and show its title: ` + "`[[ent-Payments|Payments]]`" + `. Inside a table, escape the pipe: ` + "`[[ent-Payments\\|Payments]]`" + `.
 - Every claim ends with a footnote citing a summary page or a stated claim. A footnote on a paragraph also covers the list or table directly below it. A summary page needs none.
 - New pages go in a folder named after their kind.
 `

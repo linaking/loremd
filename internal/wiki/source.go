@@ -367,7 +367,7 @@ func setFrontmatter(path string, kv []field) error {
 // bannedNameChars can't be in a page name: they break a filename or a wikilink.
 const bannedNameChars = `/\:[]#^|`
 
-// ValidName checks a page name works as a filename and inside a wikilink.
+// ValidName checks a page's name or title works as a filename and inside a wikilink.
 func ValidName(name string) error {
 	if strings.TrimSpace(name) == "" || strings.HasPrefix(name, ".") || strings.ContainsAny(name, bannedNameChars) {
 		return fmt.Errorf("%q can't be a page name: it must be non-empty, not start with a dot, and not contain / \\ : [ ] # ^ |", name)
@@ -388,8 +388,8 @@ func Slug(name string) string {
 	return strings.Join(f, "-")
 }
 
-// NameTaken reports whether a new source can't use name: a page has it,
-// ignoring case, or its raw folder already exists.
+// NameTaken reports whether a new page can't be named name, its kind's abbreviation
+// included: a page has it, ignoring case, or its raw folder already exists.
 func (w *Wiki) NameTaken(name string) (bool, error) {
 	pages, err := w.pages()
 	if err != nil {
@@ -406,25 +406,26 @@ func (w *Wiki) NameTaken(name string) (bool, error) {
 	return err == nil, nil
 }
 
-// AddSource writes s's summary page as summary/<name>.md, with an empty ingest
-// state and raw folder raw/<slug>. It doesn't pull.
-func (w *Wiki) AddSource(name string, s *Source) error {
-	if err := ValidName(name); err != nil {
+// AddSource writes s's summary page, titled title, in summary/, with an empty ingest
+// state and a raw folder named after the page. It doesn't pull.
+func (w *Wiki) AddSource(title string, s *Source) error {
+	if err := ValidName(title); err != nil {
 		return err
 	}
+	name := w.PageName(SummaryPageKind, title)
 	taken, err := w.NameTaken(name)
 	if err != nil {
 		return err
 	}
 	if taken {
-		return fmt.Errorf("the name %q is taken", name)
+		return fmt.Errorf("the name %q is taken; pass another --name", name)
 	}
 	if _, err := ParseInterval(s.Interval); err != nil {
 		return err
 	}
 	s.Name, s.PageKind, s.Raw, s.Ingested = name, SummaryPageKind, "raw/"+Slug(name), map[string]string{}
 	s.Path = filepath.Join(w.Root, SummaryPageKind, name+".md")
-	return writePage(s.Path, s, "# "+name)
+	return writePage(s.Path, s, "# "+title)
 }
 
 // Edit sets a source's interval and target, unless they're empty, and its

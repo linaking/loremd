@@ -138,7 +138,7 @@ func fileCmd() *cobra.Command {
 			return fileAnswer(cmd, w, answers[i], name, kind)
 		},
 	}
-	cmd.Flags().StringVar(&name, "name", "", "the new page's name (default: taken from the question)")
+	cmd.Flags().StringVar(&name, "name", "", "the new page's title, without its page kind's abbreviation (default: taken from the question)")
 	cmd.Flags().StringVar(&kind, "kind", "", "the new page's page kind (default: synthesis)")
 	return cmd
 }
@@ -146,8 +146,8 @@ func fileCmd() *cobra.Command {
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // fileAnswer files a as a page and commits it the way loremd commit does. An empty
-// name or kind is asked for at a terminal or gets its default.
-func fileAnswer(cmd *cobra.Command, w *wiki.Wiki, a *wiki.Answer, name, kind string) (err error) {
+// title or kind is asked for at a terminal or gets its default.
+func fileAnswer(cmd *cobra.Command, w *wiki.Wiki, a *wiki.Answer, title, kind string) (err error) {
 	var kinds []string
 	for _, k := range w.Config.PageKinds {
 		if k.Name != wiki.SummaryPageKind {
@@ -168,27 +168,30 @@ func fileAnswer(cmd *cobra.Command, w *wiki.Wiki, a *wiki.Answer, name, kind str
 	if !slices.Contains(kinds, kind) {
 		return fmt.Errorf("%q isn't a page kind an answer can have; want one of %s", kind, strings.Join(kinds, ", "))
 	}
-	if name == "" {
-		name = questionName(a.Question)
+	if title == "" {
+		title = questionTitle(a.Question)
 		if interactive() {
-			if name, err = askString("Page name", name); err != nil {
+			if title, err = askString("Page title", title); err != nil {
 				return err
 			}
 		}
+	}
+	if title, err = freeTitle(w, kind, title); err != nil {
+		return err
 	}
 
 	if err := w.Lock("file"); err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, w.Unlock()) }()
-	if err := w.FileAnswer(a, name, kind, oneLine(a.Question)); err != nil {
+	if err := w.FileAnswer(a, title, kind, oneLine(a.Question)); err != nil {
 		return err
 	}
-	return commitLocked(cmd, w, "file", name)
+	return commitLocked(cmd, w, "file", w.PageName(kind, title))
 }
 
-// questionName is a page name made from a question: whole words, up to about 60 characters.
-func questionName(question string) string {
+// questionTitle is a page title made from a question: whole words, up to about 60 characters.
+func questionTitle(question string) string {
 	words := strings.FieldsFunc(question, func(r rune) bool { return r <= ' ' || strings.ContainsRune(`/\:[]#^|"?*<>`, r) })
 	name := ""
 	for _, word := range words {

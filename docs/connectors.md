@@ -17,7 +17,7 @@ loremd runs the executable once per message, with one JSON request on stdin, and
 
 Run `loremd connectors` to check that loremd accepts yours. It lists every connector on this machine, and why one can't be used: `rejected` when the handshake failed, `shadowed` when a built-in or an executable earlier on PATH has its name. It never shows your output, not even an `error` you answer with; `loremd add <kind>` does show that.
 
-**`preview`** says what a pull would write, before the user confirms adding the source. `title` becomes the summary page's default name.
+**`preview`** says what a pull would write, before the user confirms adding the source. `title` becomes the summary page's default title.
 
 ```json
 {"protocol": 1, "message": "preview", "target": "guide/setup.md"}

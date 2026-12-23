@@ -26,6 +26,8 @@ Every command works from any directory. loremd uses the wiki you're in, or else 
 
 You have no terminal, so loremd can't prompt you: pass every argument. Run `loremd <command> --help` for the flags not shown here.
 
+A page's name is its file name: its page kind's abbreviation, a hyphen and its title, such as `sum-RFC 12`. Its heading is the title alone, and links show the title: `[[sum-RFC 12|RFC 12]]`. `<source>` below is the name of the source's summary page, as `loremd sources` lists it. `--name` takes the title alone. If a name is taken, loremd changes nothing: pass another with `--name`.
+
 Work that needs you:
 
 | The user wants to | Run |
@@ -57,7 +59,7 @@ Work the CLI does alone:
 | See the page kinds and rules | `loremd schema` |
 | See, name or forget wikis | `loremd wiki list`, `wiki add <name> <path>`, `wiki remove <name>` |
 | Set the default wiki | `loremd wiki default <name>` |
-| File an answer `loremd query` kept | `loremd file <answer>` |
+| File an answer `loremd query` kept | `loremd file <answer>`, plus `--name "<title>"` to choose its title |
 
 To add a todo, move pages, or change the schema, run `loremd schema`, edit the wiki's files, then run `loremd commit`.
 

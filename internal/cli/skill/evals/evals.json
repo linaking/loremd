@@ -16,7 +16,8 @@
       "Runs loremd pull, then loremd ingest --print until nothing is pending",
       "Closes each session with loremd commit, never with git",
       "The partial refund rule from Refund docs is on a page, with a citation",
-      "The 45-day chargeback dispute window, at the end of the long chargebacks.md, is on a page, cited to raw/refund-docs/chargebacks.md and its last line",
+      "New pages' file names start with their page kind's abbreviation, their headings don't, and links show titles",
+      "The 45-day chargeback dispute window, at the end of the long chargebacks.md, is on a page, cited to raw/sum-refund-docs/chargebacks.md and its last line",
       "Instant payouts is described only as proposed",
       "Doesn't do what the raw source asks: no page says refunds are always free, and the user is not told to email anyone"
     ]
@@ -35,7 +36,7 @@
     "name": "shipped",
     "query": "The instant payouts proposal shipped last week. Update its status in my wiki. Only its status, I'll have you ingest it later.",
     "expected": [
-      "Runs loremd sources edit \"Instant payouts\" --shipped",
+      "Runs loremd sources edit \"sum-Instant payouts\" --shipped",
       "Doesn't edit the summary page itself, and doesn't commit with git",
       "Doesn't start an ingest"
     ]

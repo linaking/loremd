@@ -24,9 +24,9 @@ func useAgent(t *testing.T, script string) string {
 	return doc
 }
 
-const ledgerPage = "---\nkind: entity\ndescription: The ledger.\nparent: \"[[RFC]]\"\n---\n\nLedgers post.[^1]\n\n[^1]: [[RFC]], raw/rfc/a.md:1\n"
+const ledgerPage = "---\nkind: entity\ndescription: The ledger.\nparent: \"[[sum-RFC|RFC]]\"\n---\n\nLedgers post.[^1]\n\n[^1]: [[sum-RFC|RFC]], raw/sum-rfc/a.md:1\n"
 
-const ledgerAnswer = "They post daily.[^1]\n\n[^1]: [[RFC]], raw/rfc/a.md:1\n\n## Pages\n\n- [[Ledger]]"
+const ledgerAnswer = "They post daily.[^1]\n\n[^1]: [[sum-RFC|RFC]], raw/sum-rfc/a.md:1\n\n## Pages\n\n- [[ent-Ledger|Ledger]]"
 
 // ledgerWiki is a wiki with one ingested source, RFC, and a page that cites it.
 func ledgerWiki(t *testing.T) string {
@@ -34,7 +34,7 @@ func ledgerWiki(t *testing.T) string {
 	dir := newWiki(t, "w")
 	addSource(t, dir, "RFC", map[string]string{"a.md": "one\n"})
 	mustRun(t, "ingest", "--print", "--wiki", dir)
-	write(t, filepath.Join(dir, "entity", "Ledger.md"), ledgerPage)
+	write(t, filepath.Join(dir, "entity", "ent-Ledger.md"), ledgerPage)
 	mustRun(t, "commit", "--wiki", dir)
 	return dir
 }
@@ -53,7 +53,7 @@ func TestIngestRunMode(t *testing.T) {
 	dir := newWiki(t, "w")
 	limits(t, dir, 5, 100)
 	addSource(t, dir, "RFC", map[string]string{"a.md": "one\n", "b.md": "two\n"})
-	lock, page := filepath.Join(dir, ".loremd", "lock"), filepath.Join(dir, "entity", "Ledger.md")
+	lock, page := filepath.Join(dir, ".loremd", "lock"), filepath.Join(dir, "entity", "ent-Ledger.md")
 	printed := mustRun(t, "ingest", "--print", "--wiki", dir)
 	mustRun(t, "commit", "--abort", "--wiki", dir)
 	before := commitCount(t, dir)
@@ -82,7 +82,7 @@ func TestIngestRunMode(t *testing.T) {
 	}
 
 	// Lint runs before the commit, and a failure leaves the session open to fix.
-	writePage := "mkdir -p \"$LOREMD_WIKI/entity\"; cat > \"$LOREMD_WIKI/entity/Ledger.md\" <<'EOF'\n%sEOF"
+	writePage := "mkdir -p \"$LOREMD_WIKI/entity\"; cat > \"$LOREMD_WIKI/entity/ent-Ledger.md\" <<'EOF'\n%sEOF"
 	useAgent(t, fmt.Sprintf(writePage, strings.Replace(ledgerPage, "a.md:1", "a.md:9", 1)))
 	if out, err := run(t, "ingest", "--wiki", dir); err == nil || !strings.Contains(out, "not 9") || !exists(lock) || !pending() {
 		t.Fatalf("lint failure: %v\n%s", err, out)
@@ -99,13 +99,13 @@ func TestIngestRunMode(t *testing.T) {
 	if strings.HasPrefix(read(t, doc+".pwd"), dir) {
 		t.Error("the agent started in the wiki")
 	}
-	if exists(lock) || pending() || !strings.Contains(out, "created Ledger") || !strings.Contains(out, "More raw sources are pending") {
+	if exists(lock) || pending() || !strings.Contains(out, "created ent-Ledger") || !strings.Contains(out, "More raw sources are pending") {
 		t.Errorf("not committed:\n%s", out)
 	}
 	clean(t, dir)
 
 	// An agent that may run loremd commit closes the session itself.
-	useAgent(t, "echo >> \"$LOREMD_WIKI/entity/Ledger.md\"\n"+loremd+"commit")
+	useAgent(t, "echo >> \"$LOREMD_WIKI/entity/ent-Ledger.md\"\n"+loremd+"commit")
 	out = mustRun(t, "ingest", "--wiki", dir)
 	if exists(lock) || !strings.Contains(out, "The agent committed") || strings.Contains(out, "More raw sources") {
 		t.Errorf("agent's own commit:\n%s", out)
@@ -152,7 +152,7 @@ func TestQueryAndFile(t *testing.T) {
 	if out, err := run(t, "file", "--wiki", dir); err == nil || !strings.Contains(out, id+"  "+question) {
 		t.Errorf("file without an answer should list them: %v\n%s", err, out)
 	}
-	for _, args := range [][]string{{"../../entity/Ledger"}, {id, "--name", "ledger"}, {id, "--name", "../x"}, {id, "--kind", "summary"}} {
+	for _, args := range [][]string{{"../../entity/ent-Ledger"}, {id, "--name", "ledger", "--kind", "entity"}, {id, "--name", "../x"}, {id, "--kind", "summary"}} {
 		if out, err := run(t, append([]string{"file", "--wiki", dir}, args...)...); err == nil {
 			t.Errorf("file %v succeeded:\n%s", args, out)
 		}
@@ -160,14 +160,26 @@ func TestQueryAndFile(t *testing.T) {
 	clean(t, dir)
 
 	mustRun(t, "file", id, "--wiki", dir)
-	want := "---\nkind: synthesis\ndescription: How often do ledgers post?\nparent: '[[Ledger]]'\n---\n\n# How often do ledgers post\n\n" + ledgerAnswer + "\n"
-	if got := read(t, filepath.Join(dir, "synthesis", "How often do ledgers post.md")); strings.ReplaceAll(got, `"`, "'") != want {
+	want := "---\nkind: synthesis\ndescription: How often do ledgers post?\nparent: '[[ent-Ledger|Ledger]]'\n---\n\n# How often do ledgers post\n\n" + ledgerAnswer + "\n"
+	if got := read(t, filepath.Join(dir, "synthesis", "syn-How often do ledgers post.md")); strings.ReplaceAll(got, `"`, "'") != want {
 		t.Errorf("filed page:\n%s\nwant:\n%s", got, want)
 	}
-	if log := read(t, filepath.Join(dir, "log.md")); !strings.Contains(log, "] file | How often do ledgers post\n\n- created [[How often do ledgers post]]\n") {
+	if log := read(t, filepath.Join(dir, "log.md")); !strings.Contains(log, "] file | syn-How often do ledgers post\n\n- created [[syn-How often do ledgers post|How often do ledgers post]]\n") {
 		t.Errorf("log.md:\n%s", log)
 	}
 	clean(t, dir)
+
+	// The name is taken now, and without a terminal nothing is written instead.
+	before := commitCount(t, dir)
+	if out, err := run(t, "file", id, "--wiki", dir); err == nil || !strings.Contains(out, `"syn-How often do ledgers post" is taken`) || !strings.Contains(out, "--name") || commitCount(t, dir) != before {
+		t.Errorf("want a refusal asking for --name, got %v:\n%s", err, out)
+	}
+	clean(t, dir)
+	// Another page kind's page can have the same title.
+	mustRun(t, "file", id, "--name", "Ledger", "--wiki", dir)
+	if got := read(t, filepath.Join(dir, "synthesis", "syn-Ledger.md")); !strings.Contains(got, "\n# Ledger\n") {
+		t.Errorf("filed page:\n%s", got)
+	}
 
 	// An answer that says the wiki can't answer is kept, but not offered for filing.
 	useAgent(t, "echo \"The wiki doesn't answer this.\"")
