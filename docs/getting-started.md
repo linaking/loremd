@@ -72,6 +72,14 @@ In a terminal, `add` asks for a branch to track if you don't pass `--track`. Wit
 
 The source's summary page is `sum-LLM Wiki gist.md`: every page's file name starts with its page kind's abbreviation, here `sum` for summary, while its heading and the links to it show the title alone. `--name` sets the title. If the name is taken, `add` asks for another. Commands that take a source want the full name, as `loremd sources` lists it: `loremd pull "sum-LLM Wiki gist"`.
 
+For docs with no git or markdown source, add a web page:
+
+```sh
+loremd add url https://docs.yugabyte.com/stable/architecture/ --every 4w
+```
+
+A pull keeps a markdown or plain text response as is, uses a markdown version the page advertises on its own host, and otherwise converts the page's `<main>` or `<article>`. You approve each host once on each machine, at a terminal, and nothing is requested before that. A page behind a login or built by JavaScript needs a connector instead.
+
 Run `loremd connectors` to see the other source kinds.
 
 ## 4. Ingest it

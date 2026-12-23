@@ -20,6 +20,7 @@ func TestList(t *testing.T) {
 		{"git", "built-in", 1, "ok"},
 		{"command", "built-in", 1, "ok"},
 		{"file", "built-in", 1, "ok"},
+		{"url", "built-in", 1, "ok"},
 		{"graphify", "built-in", 1, "ok"},
 	}
 	// Each script goes to the front of PATH, so the later "twice" wins.

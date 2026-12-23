@@ -90,14 +90,28 @@ type Approvable interface {
 	ApprovalText(target string) (string, error)
 }
 
+// scoped is an Approvable whose one approval covers more than the exact target.
+type scoped interface {
+	ApprovalScope(target string) (string, error)
+}
+
+// ApprovalScope is what a person's approval of a source covers: the exact
+// target, unless the connector says otherwise.
+func ApprovalScope(sourceKind, target string) (string, error) {
+	if s, ok := builtins[sourceKind].(scoped); ok {
+		return s.ApprovalScope(target)
+	}
+	return target, nil
+}
+
 // builtins are the built-in connectors by source kind, and sourceKinds the order
 // to offer them in.
 var builtins, sourceKinds = register(reportTools)
 
 // register puts git first, as the one whose remote repos need no approval.
 func register(tools []reportTool) (map[string]Connector, []string) {
-	m := map[string]Connector{"git": &Git{}, "command": Command{}, "file": File{}}
-	kinds := []string{"git", "command", "file"}
+	m := map[string]Connector{"git": &Git{}, "command": Command{}, "file": File{}, "url": URL{}}
+	kinds := []string{"git", "command", "file", "url"}
 	for _, t := range tools {
 		m[t.kind] = report{t}
 		kinds = append(kinds, t.kind)

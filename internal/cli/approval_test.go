@@ -328,7 +328,7 @@ func TestAddAGraphifyReportThroughThePrompts(t *testing.T) {
 	write(t, filepath.Join(home, "foo", "graphify-out", "GRAPH_REPORT.md"), "report\n")
 
 	screen, answer, wait := startCLI(t, "add", "--wiki", dir)
-	answer("Source kind", strings.Repeat(down, 3)+"\r")
+	answer("Source kind", strings.Repeat(down, 4)+"\r")
 	answer("A project Graphify has analyzed", "~/foo\r")
 	answer("Pull again every", "\r")
 	answer("proposed change", "\r")
