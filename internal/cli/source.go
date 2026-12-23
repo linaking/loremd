@@ -33,7 +33,7 @@ the url kind reads one web page as markdown:
   loremd add url https://example.com/docs/ --every 4w
 
 A person approves each host once on this machine, and nothing is requested before.`,
-		Args:  cobra.MaximumNArgs(2),
+		Args: cobra.MaximumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			if print && len(args) > 0 {
 				return errors.New("--print only prints the instructions for adding a source; pass it alone, or drop it to add this source")

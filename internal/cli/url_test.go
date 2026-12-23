@@ -40,13 +40,24 @@ func TestAURLSourceNeedsItsHostApproved(t *testing.T) {
 	if got := read(t, filepath.Join(dir, "raw", "sum-other", "page.md")); got != "one\n" {
 		t.Errorf("raw of the second page = %q", got)
 	}
+	if got := batchOf(mustRun(t, "ingest", "--print", "--wiki", dir)); got != "sum-arch/page.md sum-other/page.md" {
+		t.Errorf("ingest batch = %q", got)
+	}
+	mustRun(t, "commit", "--wiki", dir) // ingested
 	if out := mustRun(t, "pull", "sum-arch", "--wiki", dir); !strings.Contains(out, "Nothing new from sum-arch") {
 		t.Errorf("unchanged pull:\n%s", out)
+	}
+	if out := mustRun(t, "ingest", "--print", "--wiki", dir); out != "Nothing is pending.\n" {
+		t.Errorf("after an unchanged pull:\n%s", out)
 	}
 	body.Store("two")
 	if out := mustRun(t, "pull", "sum-arch", "--wiki", dir); !strings.Contains(out, "Pulled sum-arch") || read(t, raw) != "two\n" {
 		t.Errorf("changed pull:\n%s", out)
 	}
+	if got := batchOf(mustRun(t, "ingest", "--print", "--wiki", dir)); got != "sum-arch/page.md" {
+		t.Errorf("after a changed pull, ingest batch = %q", got)
+	}
+	mustRun(t, "commit", "--wiki", dir)
 	body.Store("")
 	if _, err := run(t, "pull", "sum-arch", "--wiki", dir); err == nil || read(t, raw) != "two\n" {
 		t.Errorf("empty page: err = %v, raw = %q", err, read(t, raw))
