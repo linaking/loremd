@@ -5,6 +5,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 	"text/tabwriter"
 
 	"github.com/linaking/loremd/internal/wiki"
@@ -61,13 +62,22 @@ func wikiCmd() *cobra.Command {
 				fmt.Fprintln(cmd.OutOrStdout(), "No named wikis yet. Start one with `loremd init`.")
 				return nil
 			}
-			tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
+			var rows [][]string
 			for _, name := range slices.Sorted(maps.Keys(uc.Wikis)) {
 				mark := " "
 				if name == uc.Default {
 					mark = "*"
 				}
-				fmt.Fprintf(tw, "%s %s\t%s\n", mark, name, uc.Wikis[name])
+				rows = append(rows, []string{mark + " " + visible(name), visible(uc.Wikis[name])})
+			}
+			out := cmd.OutOrStdout()
+			if width, ok := styled(out); ok {
+				printTable(out, width, []string{"  NAME", "PATH"}, rows)
+				return nil
+			}
+			tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+			for _, row := range rows {
+				fmt.Fprintln(tw, strings.Join(row, "\t"))
 			}
 			return tw.Flush()
 		},

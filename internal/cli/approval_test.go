@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/charmbracelet/x/ansi"
 )
 
 const approvalPrompt = "Run this on this machine?"
@@ -162,7 +164,7 @@ func TestApprovalShowsTheExpandedPathAndHiddenCharacters(t *testing.T) {
 	screen, answer, wait := startCLI(t, "add", "file", "~/notes/*.md", "--wiki", dir, "--once", "--proposed=false", "--yes")
 	answer(approvalPrompt, "y\r")
 	wait()
-	if !strings.Contains(screen(), "  "+home+"/notes/*.md") {
+	if !strings.Contains(ansi.Strip(screen()), "│ "+home+"/notes/*.md") {
 		t.Errorf("no expanded path:\n%q", screen())
 	}
 	if read(t, filepath.Join(dir, "raw", "sum-notes", "a.md")) != "alpha\n" {

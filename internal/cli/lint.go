@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"charm.land/huh/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/linaking/loremd/internal/wiki"
 	"github.com/spf13/cobra"
 )
@@ -42,13 +43,29 @@ func recordUncited(cmd *cobra.Command, w *wiki.Wiki) (err error) {
 }
 
 func printProblems(out io.Writer, problems []wiki.Problem) error {
-	for _, p := range problems {
-		fmt.Fprintln(out, p)
-	}
+	printByPage(out, problems, badStyle)
 	if len(problems) > 0 {
 		return fmt.Errorf("lint found %d problem(s)", len(problems))
 	}
 	return nil
+}
+
+// printByPage prints problems, which Lint sorts by page: to a person under a
+// heading for each page, and otherwise one path:line line each.
+func printByPage(out io.Writer, problems []wiki.Problem, msg lipgloss.Style) {
+	_, person := styled(out)
+	page := ""
+	for _, p := range problems {
+		if !person {
+			fmt.Fprintln(out, p)
+			continue
+		}
+		if p.Path != page {
+			page = p.Path
+			printStyled(out, boldStyle.Render(visible(page)))
+		}
+		printStyled(out, fmt.Sprintf("  %4d  %s", p.Line, msg.Render(visible(p.Msg))))
+	}
 }
 
 func lintCmd() *cobra.Command {
@@ -84,9 +101,7 @@ At a terminal, lint with none of these flags offers them after its results.` + a
 				return err
 			}
 			if uncited {
-				for _, p := range known {
-					fmt.Fprintln(cmd.OutOrStdout(), p)
-				}
+				printByPage(cmd.OutOrStdout(), known, warnStyle)
 			}
 			var command, doc string
 			if llm {
@@ -103,7 +118,12 @@ At a terminal, lint with none of these flags offers them after its results.` + a
 			}
 			found := printProblems(cmd.OutOrStdout(), problems)
 			if found == nil {
-				fmt.Fprintln(cmd.OutOrStdout(), "No problems found.")
+				out := cmd.OutOrStdout()
+				if _, ok := styled(out); ok {
+					printStyled(out, goodStyle.Render("✓ No problems found."))
+				} else {
+					fmt.Fprintln(out, "No problems found.")
+				}
 			}
 			if len(known) > 0 && !uncited {
 				fmt.Fprintf(cmd.OutOrStdout(), "%d known uncited claim(s) remain in %s; --uncited lists them.\n", len(known), wiki.UncitedFile)
@@ -188,9 +208,7 @@ func offerLint(cmd *cobra.Command, w *wiki.Wiki, problems, known []wiki.Problem,
 		}
 		return errors.Join(found, healthCheck(cmd, w, command, doc))
 	case list:
-		for _, p := range known {
-			fmt.Fprintln(cmd.OutOrStdout(), p)
-		}
+		printByPage(cmd.OutOrStdout(), known, warnStyle)
 	case record:
 		return recordUncited(cmd, w)
 	}

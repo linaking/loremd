@@ -72,8 +72,21 @@ func commitLocked(cmd *cobra.Command, w *wiki.Wiki, op, title string) error {
 		return nil
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "Committed %d page change(s) to %s\n", len(changes), w.Root)
+	out := cmd.OutOrStdout()
+	_, person := styled(out)
 	for _, c := range changes {
-		fmt.Fprintf(cmd.OutOrStdout(), "  %s %s\n", c.Action, c.Name)
+		if !person {
+			fmt.Fprintf(out, "  %s %s\n", c.Action, c.Name)
+			continue
+		}
+		mark, style := "~", warnStyle
+		switch c.Action {
+		case "created":
+			mark, style = "+", goodStyle
+		case "deleted":
+			mark, style = "-", badStyle
+		}
+		printStyled(out, "  "+style.Render(mark+" "+c.Action)+" "+visible(c.Name))
 	}
 	return nil
 }

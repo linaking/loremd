@@ -14,6 +14,8 @@ import (
 	"unicode/utf8"
 
 	"charm.land/huh/v2"
+	"charm.land/lipgloss/v2/tree"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/linaking/loremd/internal/connector"
 	"github.com/linaking/loremd/internal/wiki"
 	"github.com/spf13/cobra"
@@ -97,17 +99,7 @@ A person approves each host once on this machine, and nothing is requested befor
 				return err
 			}
 			out := cmd.OutOrStdout()
-			if len(p.Calls) > 0 {
-				fmt.Fprintf(out, "%s needs the agent, which would start with %d call(s):\n", p.Title, len(p.Calls))
-				for _, c := range p.Calls {
-					fmt.Fprintf(out, "  %s %s\n", c.Tool, c.Arguments)
-				}
-			} else {
-				fmt.Fprintf(out, "%s would pull %d file(s):\n", p.Title, len(p.Files))
-				for _, f := range p.Files {
-					fmt.Fprintf(out, "  %s\n", f)
-				}
-			}
+			printPreview(out, p)
 			if !cmd.Flags().Changed("name") {
 				title = p.Title
 				if !interactive() && wiki.ValidName(title) != nil {
@@ -190,6 +182,37 @@ A person approves each host once on this machine, and nothing is requested befor
 	cmd.Flags().BoolVar(&force, "force", false, "remove another holder's lock first, printing whose it was")
 	cmd.Flags().BoolVar(&print, "print", false, "print the instructions for an agent adding a source, and add nothing")
 	return cmd
+}
+
+// printPreview shows what add would pull. The names in it come from the source.
+func printPreview(out io.Writer, p connector.Preview) {
+	_, person := styled(out)
+	title, files := visible(p.Title), p.Files
+	heading := fmt.Sprintf("%s would pull %d file(s):", title, len(files))
+	var calls []string
+	for _, c := range p.Calls {
+		calls = append(calls, visible(fmt.Sprintf("%s %s", c.Tool, c.Arguments)))
+	}
+	if len(calls) > 0 {
+		heading = fmt.Sprintf("%s needs the agent, which would start with %d call(s):", title, len(calls))
+	}
+	switch {
+	case person && len(calls) > 0:
+		printStyled(out, tree.Root(heading).Child(calls).String())
+	case person:
+		printStyled(out, fileTree(heading, files))
+	default:
+		fmt.Fprintln(out, heading)
+		lines := calls
+		if len(calls) == 0 {
+			for _, f := range files {
+				lines = append(lines, visible(f))
+			}
+		}
+		for _, l := range lines {
+			fmt.Fprintf(out, "  %s\n", l)
+		}
+	}
 }
 
 // askAdd asks, in one form, for what add's arguments and flags leave out before the
@@ -346,7 +369,14 @@ func approve(out io.Writer, w *wiki.Wiki, s *wiki.Source, c connector.Connector)
 	if err != nil {
 		return false, err
 	}
-	fmt.Fprintf(out, "\n%s is a %s source:\n\n  %s\n\n", visible(s.Name), s.SourceKind, visible(text))
+	heading := fmt.Sprintf("%s is a %s source:", visible(s.Name), visible(s.SourceKind))
+	if width, ok := styled(out); ok {
+		// Hard-wrapped here, keeping spaces, so the box never drops a character.
+		box := boxStyle.Render(ansi.Hardwrap(visible(text), max(width-boxStyle.GetHorizontalFrameSize(), 1), true))
+		printStyled(out, "\n"+boldStyle.Render(heading)+"\n"+box)
+	} else {
+		fmt.Fprintf(out, "\n%s\n\n  %s\n\n", heading, visible(text))
+	}
 	if ok, err := askConfirm("Run this on this machine?"); err != nil || !ok {
 		return false, err
 	}
@@ -465,7 +495,7 @@ prints another round of calls in the same form as --pending.`,
 				case ok:
 					ready[s] = c
 				default:
-					unapproved = append(unapproved, s.Name)
+					unapproved = append(unapproved, visible(s.Name))
 				}
 			}
 			for _, s := range srcs {
@@ -495,9 +525,9 @@ prints another round of calls in the same form as --pending.`,
 					return err
 				}
 				if committed {
-					fmt.Fprintf(out, "Pulled %s\n", strings.Join(pulled, ", "))
+					fmt.Fprintf(out, "Pulled %s\n", visibleList(pulled))
 				} else {
-					fmt.Fprintf(out, "Nothing new from %s\n", strings.Join(pulled, ", "))
+					fmt.Fprintf(out, "Nothing new from %s\n", visibleList(pulled))
 				}
 				if deliver {
 					if err := noteDelivered(pulled[0]); err != nil {
@@ -517,18 +547,18 @@ prints another round of calls in the same form as --pending.`,
 				return printCalls(out, waiting)
 			case len(waiting) == 1 && len(args) == 1:
 				// A source pulled by name may not be due, and --pending --due lists only what's due.
-				fmt.Fprintf(out, "1 source needs the agent (loremd pull --pending %q): %s\n", args[0], waiting[0].Source)
+				fmt.Fprintf(out, "1 source needs the agent (loremd pull --pending %q): %s\n", args[0], visible(waiting[0].Source))
 			case len(waiting) == 1:
-				fmt.Fprintf(out, "1 source needs the agent (loremd pull --pending --due): %s\n", waiting[0].Source)
+				fmt.Fprintf(out, "1 source needs the agent (loremd pull --pending --due): %s\n", visible(waiting[0].Source))
 			case len(waiting) > 1:
 				var names []string
 				for _, p := range waiting {
 					names = append(names, p.Source)
 				}
-				fmt.Fprintf(out, "%d sources need the agent (loremd pull --pending --due): %s\n", len(waiting), strings.Join(names, ", "))
+				fmt.Fprintf(out, "%d sources need the agent (loremd pull --pending --due): %s\n", len(waiting), visibleList(names))
 			}
 			if len(failed) > 0 && deliver {
-				return fmt.Errorf("%s wasn't pulled", failed[0])
+				return fmt.Errorf("%s wasn't pulled", visible(failed[0]))
 			}
 			return errors.Join(agentErr, failed.err())
 		},
@@ -563,7 +593,7 @@ func askPull(w *wiki.Wiki) ([]string, error) {
 type failures []string
 
 func (f *failures) add(cmd *cobra.Command, s *wiki.Source, err error) {
-	fmt.Fprintf(cmd.ErrOrStderr(), "%s: %v\n", s.Name, err)
+	fmt.Fprintf(cmd.ErrOrStderr(), "%s: %v\n", visible(s.Name), err)
 	*f = append(*f, s.Name)
 }
 
@@ -571,7 +601,7 @@ func (f failures) err() error {
 	if len(f) == 0 {
 		return nil
 	}
-	return fmt.Errorf("%d source(s) failed and will be retried next time: %s", len(f), strings.Join(f, ", "))
+	return fmt.Errorf("%d source(s) failed and will be retried next time: %s", len(f), visibleList(f))
 }
 
 // sourcesToPull is the source named in args, due or not, or else every source that's due.
@@ -659,6 +689,15 @@ func readDelivery(in io.Reader) (connector.Delivery, error) {
 		}
 	}
 	return d, nil
+}
+
+// visibleList joins names for a message, each as visible shows it.
+func visibleList(names []string) string {
+	shown := make([]string, len(names))
+	for i, n := range names {
+		shown[i] = visible(n)
+	}
+	return strings.Join(shown, ", ")
 }
 
 // findSource finds a source by name, ignoring case.
