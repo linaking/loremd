@@ -54,7 +54,7 @@ The architecture decisions behind loremd, settled on 2026-12-21. Each one traces
    - **Print mode:** there is no agent command, or the agent itself called the CLI. The skill always passes `--print`, and the CLI never runs an agent when `LOREMD_AGENT` (set for the agent it runs) or `CLAUDECODE` (set by Claude Code) is set, so the agent never ends up launching itself. The command prints the schema, the input and the instructions for the calling agent. For ingest, the input is the path and line range of each file in the batch, which the agent reads itself (decision 17).
 14. **One command per operation, with one shared `commit`.** In run mode a command finishes everything itself. In print mode, `ingest` and `state` open a session and take the lock. `loremd commit` then closes the session: it refuses changes under `raw/` that didn't come from a pull, runs lint's deterministic checks on the whole wiki, records what was ingested, updates `log.md`, rebuilds `index.md`, commits once and releases the lock. If lint fails, nothing is committed. `commit` also commits hand edits, for example after reorganizing pages in Obsidian. `commit --abort` releases the lock and leaves edits in place (action 5).
 15. **Filing a query answer comes after reading it.** In interactive run mode, `loremd query` shows the answer, then asks whether to file it. Every run-mode answer is also kept in a gitignored `.loremd/answers/` (the last 20), so `loremd file [answer]` can file it later. Filing needs no LLM: an answer is written with a page's footnotes and lists the pages it came from under `## Pages`, so the CLI only adds frontmatter (the question as `description`, the first page cited as `parent`) and the title as heading, lints and commits. An answer that cites no page can't be filed. In print mode the user tells the agent to file it, and the agent writes the page and runs `loremd commit` (action 2).
-16. **Command set.** Every command prompts for missing arguments, and runs non-interactively when given all of them (principle 9).
+16. **Command set.** Every command prompts for missing arguments, and runs non-interactively when given all of them (principle 9). What `add` asks before its preview is one form, so an answer can be changed. With `ACCESSIBLE` set, prompts are plain lines of text, for screen readers.
 
   | Command | Action |
   |---|---|
@@ -69,7 +69,7 @@ The architecture decisions behind loremd, settled on 2026-12-21. Each one traces
   | `commit` | close a print-mode session, or commit hand edits: lint, log, index, commit; `--abort` abandons a session |
   | `sources` | list; `edit` interval, status or target; `remove`. Marking a source shipped clears its ingest state |
   | `connectors` | list the source kinds available on this machine, and any connector that can't be used and why; needs no wiki |
-  | `todo` | list; `done <page>:<line>` |
+  | `todo` | list, and at a terminal mark any number done in one commit; `done <page>:<line>` |
   | `schema` | print the page kinds and `schema.md` |
   | `wiki` | `list`, `add`, `remove`, and `default` to set the default |
   | `skill` | `install` the agent skill |

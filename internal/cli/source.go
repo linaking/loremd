@@ -45,31 +45,23 @@ func addCmd() *cobra.Command {
 				_, err = io.WriteString(cmd.OutOrStdout(), doc)
 				return err
 			}
-			sourceKind, err := arg(args, 0, "the source kind", func() (string, error) { return askSelect("Source kind", connector.SourceKinds()) })
-			if err != nil {
-				return err
+			if interactive() {
+				if args, err = askAdd(cmd, args, &every, &branch, &track, &proposed); err != nil {
+					return err
+				}
 			}
+			if len(args) < 1 {
+				return missing("the source kind")
+			}
+			sourceKind := args[0]
 			c, err := connector.Get(sourceKind)
 			if err != nil {
 				return err
 			}
-			d, err := c.Describe()
-			if err != nil {
-				return err
+			if len(args) < 2 {
+				return missing("the target")
 			}
-			target, err := arg(args, 1, "the target", func() (string, error) { return askString("Target: "+d.Summary, "") })
-			if err != nil {
-				return err
-			}
-			if !cmd.Flags().Changed("track") && sourceKind == "git" && connector.Untracked(target) && interactive() {
-				answer, err := askString("Branch of its origin to track (empty: read the files on disk)", "")
-				if err != nil {
-					return err
-				}
-				if answer = strings.TrimSpace(answer); answer != "" {
-					track, branch = true, answer
-				}
-			}
+			target := args[1]
 			if track {
 				if sourceKind != "git" {
 					return errors.New("--track is only for a git source")
@@ -81,11 +73,6 @@ func addCmd() *cobra.Command {
 			interval, err := intervalFlag(every, once)
 			if err != nil {
 				return err
-			}
-			if !cmd.Flags().Changed("proposed") && interactive() {
-				if proposed, err = askConfirm("Does it describe a proposed change, rather than what exists?"); err != nil {
-					return err
-				}
 			}
 
 			if err := lock(cmd, w, "add", force); err != nil {
@@ -182,6 +169,72 @@ func addCmd() *cobra.Command {
 	return cmd
 }
 
+// askAdd asks, in one form, for what add's arguments and flags leave out before the
+// preview. It returns the arguments with the source kind and target filled in.
+func askAdd(cmd *cobra.Command, args []string, every, branch *string, track, proposed *bool) ([]string, error) {
+	answers := make([]string, 2)
+	copy(answers, args)
+	kind, target := &answers[0], &answers[1]
+	flags := cmd.Flags()
+	var questions []question
+
+	targetInput := input("Target", target)
+	var described string
+	// describe checks the source kind and says in the next question what its target is.
+	describe := func(k string) error {
+		if k == described {
+			return nil // Huh validates an answer more than once, and a connector can be slow
+		}
+		c, err := connector.Get(k)
+		if err != nil {
+			return err
+		}
+		d, err := c.Describe()
+		if err != nil {
+			return err
+		}
+		described = k
+		targetInput.Title("Target: " + d.Summary)
+		return nil
+	}
+	if len(args) < 1 {
+		questions = append(questions, question{field: picker("Source kind", connector.SourceKinds(), kind).Validate(describe)})
+	} else if err := describe(*kind); err != nil {
+		return nil, err
+	}
+	if len(args) < 2 {
+		questions = append(questions, question{field: targetInput})
+	}
+
+	var tracked string
+	noBranch := func() bool {
+		return flags.Changed("track") || *kind != "git" || !connector.Untracked(*target)
+	}
+	questions = append(questions, question{input("Branch of its origin to track (empty: read the files on disk)", &tracked), noBranch})
+
+	if once, _ := flags.GetBool("once"); *every == "" && !once {
+		*every = "once"
+		questions = append(questions, question{field: input(`Pull again every (for example 4w or 7d), or "once"`, every).Validate(func(s string) error {
+			if s == "" && accessible() {
+				return nil // takes the default
+			}
+			_, err := wiki.ParseInterval(s)
+			return err
+		})})
+	}
+	if !flags.Changed("proposed") {
+		questions = append(questions, question{field: huh.NewConfirm().Title("Does it describe a proposed change, rather than what exists?").Value(proposed)})
+	}
+	if err := ask(questions...); err != nil {
+		return nil, err
+	}
+	// Going back can leave a branch typed for a target that no longer has one.
+	if tracked = strings.TrimSpace(tracked); tracked != "" && !noBranch() {
+		*track, *branch = true, tracked
+	}
+	return answers, nil
+}
+
 // addSourceDocument is the document that tells an agent how to add a source, with
 // the source kinds this machine can use as its input.
 func addSourceDocument(w *wiki.Wiki) (string, error) {
@@ -201,10 +254,9 @@ func addSourceDocument(w *wiki.Wiki) (string, error) {
 	return agentDocument(w, b.String(), addSourceDoc)
 }
 
-// intervalFlag reads --every or --once, asking at a terminal when neither is given.
+// intervalFlag reads --every or --once. At a terminal, askAdd has filled in every when neither is given.
 func intervalFlag(every string, once bool) (string, error) {
 	var interval string
-	var err error
 	switch {
 	case once && every != "":
 		return "", errors.New("pass --every or --once, not both")
@@ -212,14 +264,10 @@ func intervalFlag(every string, once bool) (string, error) {
 		interval = "once"
 	case every != "":
 		interval = every
-	case interactive():
-		if interval, err = askString(`Pull again every (for example 4w or 7d), or "once"`, "once"); err != nil {
-			return "", err
-		}
 	default:
 		return "", missing("--every or --once")
 	}
-	_, err = wiki.ParseInterval(interval)
+	_, err := wiki.ParseInterval(interval)
 	return interval, err
 }
 

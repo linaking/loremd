@@ -120,4 +120,6 @@ Some connectors reach their source through an MCP server, which only the agent c
 | Check citations and links | `loremd lint`, or `loremd lint --llm` to look for contradictions too |
 | See open todos | `loremd todo` |
 
+At a terminal, loremd asks for whatever you leave out. The keys are shown under each question: `shift+tab` goes back in `add`, and `/` filters a list. Set `ACCESSIBLE=1` for plain-text prompts that work with a screen reader; those can't go back, and take a claim as one line.
+
 A source that runs a command or copies local files runs only after you approve it in a terminal. Claude can add one, but only you can approve it.

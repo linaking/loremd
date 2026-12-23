@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/linaking/loremd/internal/cli"
+	"github.com/linaking/loremd/internal/wiki"
 )
 
 // env isolates a test from the real user config and git identity.
@@ -559,5 +560,20 @@ func TestTodoDoneMarksAndCommits(t *testing.T) {
 	}
 	if commitCount(t, dir) != "4" {
 		t.Errorf("a refused todo done committed: %s commits", commitCount(t, dir))
+	}
+}
+
+func TestDoneChangesNothingIfOneTodoIsntOpen(t *testing.T) {
+	env(t)
+	dir := todoWiki(t)
+	w, err := wiki.Resolve(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Done(wiki.Todo{Path: "ent-Ledger", Line: 7}, wiki.Todo{Path: "ent-Ledger", Line: 8}); err == nil {
+		t.Error("want an error for the todo that's already done")
+	}
+	if s := git(t, dir, "status", "--porcelain"); s != "" {
+		t.Errorf("changed:\n%s", s)
 	}
 }
