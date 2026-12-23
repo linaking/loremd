@@ -45,9 +45,11 @@ One deliberate difference: Karpathy keeps the schema in an agent instruction fil
 
 1. **Start a wiki** from nothing. Its schema begins with a default set of **page kinds** that the user can change, and the user can optionally make it the default wiki.
 2. **Query** the wiki and get an answer that cites the pages it came from. Those pages in turn cite their sources. When the wiki can't answer, the answer says so instead of guessing.
+   - With an index source registered, such as a site's `llms.txt`, the answer can also link the page that covers the gap and offer to ingest it, without answering from it.
    - The user can choose to file a good answer back into the wiki as a new page. It cites the pages the answer came from.
 3. **Add a source** by describing it. It can be a **followed source** (re-checked on an interval) or a **one-off source** (pulled once, refreshed only on request).
    - A source is as big as the user makes it: one document, a page tree or a folder.
+   - A web page that lists links to docs can be added as an index source. It's pulled but never ingested.
    - The user can list the source kinds available on their machine, built-in and from connectors. A connector that can't be used is listed with the reason.
    - Before anything is added, the user sees a preview of exactly what the source would pull, and confirms.
    - A source that runs a command or copies local files, a local git checkout or a Graphify report included, runs only after a person approves it at a terminal, once per machine. So does a web page, whose approval covers its host. Neither a teammate's pushed change nor the agent can approve it.

@@ -78,6 +78,10 @@ _Avoid_: Subscribed source, watched source, recurring source
 A **source** that's **pulled** once and refreshed only when a user asks.
 _Avoid_: Static source, manual source
 
+**Index source** *(new)*:
+A `url` **source** that lists links to docs, such as an `llms.txt`. It's **pulled** but never **ingested**, so its links never become **pages** or **claims**. A **query** the wiki can't answer follows them to find the page to add.
+_Avoid_: Index (on its own, which reads as `index.md`), catalog, sitemap
+
 **Target** *(new)*:
 What a **source** points at, in its **connector**'s terms, for example a repo path, a command or a page ID.
 _Avoid_: URL, location, address
@@ -110,11 +114,15 @@ _Avoid_: Trust, allow-listing, permission (on its own)
 
 **Pull** *(new)*:
 Copy whatever is due from **sources** into the **raw sources**, done by each source's **connector**.
-_Avoid_: Fetch, sync, refresh, import
+_Avoid_: Fetch (which saves nothing), sync, refresh, import
 
 **Pull record** *(new)*:
 What a **source**'s last **pull** returned, kept on its **summary page**, so the next pull gets only what changed.
 _Avoid_: Cursor, checkpoint, sync state
+
+**Fetch** *(new)*:
+Print one web page on an approved host, changing nothing in the **wiki**. It's how a **query** follows an **index source**'s links.
+_Avoid_: Pull (which saves to the **raw sources**), download
 
 **Ingest**:
 Turn **raw sources** into new or updated **pages**. It needs an LLM.

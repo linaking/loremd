@@ -82,7 +82,7 @@ func TestPreviewAndApproval(t *testing.T) {
 	}
 	add := []string{"add", "git", docs, "--once", "--proposed=false", "--track=false", "--name", "Docs", "--yes", "--wiki", dir}
 	screen, answer, wait := startCLI(t, add...)
-	answer("Run this on this machine?", "n\r") // a local repo needs approval
+	answer("Approve this on this machine?", "n\r") // a local repo needs approval
 	wait()
 	out := screen()
 	if !strings.Contains(out, "└── ") || !strings.Contains(out, "sub/") || !strings.Contains(out, "more file(s)") || !strings.Contains(out, `a\x1bb.md`) {
@@ -91,7 +91,7 @@ func TestPreviewAndApproval(t *testing.T) {
 
 	command := "printf '%s' " + strings.Repeat("a  ", 90) + "END"
 	screen, answer, wait = startCLI(t, "add", "command", command, "--once", "--proposed=false", "--name", "Cmd", "--yes", "--wiki", dir)
-	answer("Run this on this machine?", "n\r")
+	answer("Approve this on this machine?", "n\r")
 	wait()
 	shown := ansi.Strip(screen())
 	_, box, _ := strings.Cut(shown, "╭")

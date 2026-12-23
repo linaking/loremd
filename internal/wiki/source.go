@@ -28,13 +28,17 @@ type Source struct {
 	Name     string `yaml:"-"`
 	Path     string `yaml:"-"` // the summary page's absolute path
 	PageKind string `yaml:"kind"`
+	// Description is the summary page's one line. Ingest writes it, except for an index.
+	Description string `yaml:"description,omitempty"`
 	// SourceKind names the connector that pulls the source.
 	SourceKind string `yaml:"connector"`
 	Target     string `yaml:"target"`
 	// Interval is "once" for a one-off source, else days or weeks: "7d", "4w".
 	Interval string `yaml:"interval"`
 	Proposed bool   `yaml:"proposed"`
-	Raw      string `yaml:"raw"`
+	// Index marks a link index, such as an llms.txt: pulled, never ingested (ADR 0013).
+	Index bool   `yaml:"index,omitempty"`
+	Raw   string `yaml:"raw"`
 	// Pulled is the date of the last successful pull. A date, not a time, so
 	// re-pulling unchanged content the same day makes no diff.
 	Pulled string `yaml:"pulled,omitempty"`
@@ -204,10 +208,89 @@ func (w *Wiki) Deliver(s *Source, c connector.Connector, d connector.Delivery, t
 		return errors.Join(err, w.restore(raw))
 	}
 	s.Pulled, s.PullRecord = today.Format(dateFormat), string(res.PullRecord)
-	if err := setFrontmatter(s.Path, []field{{"pulled", s.Pulled}, {"pull_record", s.PullRecord}}); err != nil {
+	kv := []field{{"pulled", s.Pulled}, {"pull_record", s.PullRecord}}
+	if s.Index && s.Description == "" {
+		if s.Description, err = indexDescription(raw); err != nil {
+			return errors.Join(err, w.restore(raw))
+		}
+		if s.Description != "" {
+			kv = append(kv, field{"description", s.Description})
+		}
+	}
+	if err := setFrontmatter(s.Path, kv); err != nil {
 		return errors.Join(err, w.restore(raw))
 	}
 	return nil
+}
+
+// maxDescription caps a description taken from an index, in characters.
+const maxDescription = 300
+
+// indexDescription is the title and summary of the llms.txt in raw: its "# " heading
+// and the quote below it, on one line. It's "" for a file that has neither.
+func indexDescription(raw string) (string, error) {
+	files, err := regularFiles(raw)
+	if err != nil || len(files) == 0 {
+		return "", err
+	}
+	b, err := os.ReadFile(filepath.Join(raw, filepath.FromSlash(files[0])))
+	if err != nil {
+		return "", err
+	}
+	var title string
+	var summary []string
+	for line := range strings.Lines(string(b)) {
+		line = strings.TrimSpace(line)
+		if quoted, ok := strings.CutPrefix(line, ">"); ok {
+			summary = append(summary, strings.Fields(quoted)...)
+		} else if heading, ok := strings.CutPrefix(line, "# "); ok && title == "" && summary == nil {
+			title = strings.TrimSpace(heading)
+		} else if line != "" && (summary != nil || title != "") {
+			break
+		}
+	}
+	d := strings.Join(summary, " ")
+	if title != "" && d != "" {
+		d = title + ": " + d
+	} else if d == "" {
+		d = title
+	}
+	if r := []rune(d); len(r) > maxDescription {
+		d = string(r[:maxDescription])
+	}
+	return d, nil
+}
+
+// Index is an index source and the files its last pull saved, wiki-relative.
+type Index struct {
+	*Source
+	Files []string
+}
+
+// Indexes lists the wiki's index sources.
+func (w *Wiki) Indexes() ([]Index, error) {
+	srcs, err := w.Sources()
+	if err != nil {
+		return nil, err
+	}
+	var indexes []Index
+	for _, s := range srcs {
+		if !s.Index {
+			continue
+		}
+		files, err := w.rawFiles(s)
+		if err != nil {
+			return nil, err
+		}
+		i := Index{Source: s}
+		for _, f := range files {
+			if f.hash != "" {
+				i.Files = append(i.Files, s.Raw+"/"+f.path)
+			}
+		}
+		indexes = append(indexes, i)
+	}
+	return indexes, nil
 }
 
 // applyPull makes raw match a pull's result: files gone upstream are deleted,

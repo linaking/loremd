@@ -109,8 +109,10 @@ func (URL) Preview(req Request) (Preview, error) {
 		return Preview{}, err
 	}
 	title := path.Base(u.Path)
-	title = strings.Trim(strings.TrimSuffix(title, path.Ext(title)), "./ ")
-	if title == "" || title == "index" {
+	// Every llms.txt has the same name, so its site and folder tell them apart.
+	if title == "llms.txt" {
+		title = strings.Join(append([]string{u.Hostname()}, strings.FieldsFunc(path.Dir(u.Path), func(r rune) bool { return r == '/' || r == '.' })...), " ")
+	} else if title = strings.Trim(strings.TrimSuffix(title, path.Ext(title)), "./ "); title == "" || title == "index" {
 		title = u.Hostname()
 	}
 	return Preview{Title: title, Files: []string{urlFile}}, nil
@@ -182,6 +184,20 @@ func (URL) Pull(req Request) (Pull, error) {
 		return Pull{}, err
 	}
 	return Pull{Complete: true, PullRecord: b}, os.WriteFile(filepath.Join(req.Dir, urlFile), text, 0o644)
+}
+
+// Fetch returns the page at target as markdown, converted as a url source's pull
+// would. The caller checks that target's host is approved.
+func Fetch(target string) ([]byte, error) {
+	dir, err := os.MkdirTemp("", "loremd-fetch-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	if _, err := (URL{}).Pull(Request{Target: target, Dir: dir}); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(filepath.Join(dir, urlFile))
 }
 
 type response struct {

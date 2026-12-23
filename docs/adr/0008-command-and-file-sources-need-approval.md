@@ -1,6 +1,6 @@
 # Command, file, local git and report sources need a per-machine approval
 
-A `command` source runs a shell command, and a `file` source copies local files into `raw/`. Before either runs on a machine, a person at a terminal must approve its exact target, the way `direnv allow` works. loremd shows the command, or the expanded path or glob, and asks "Run this on this machine?" (default No). The approval is stored in the user's config, keyed by the wiki's id and a SHA-256 of the connector and the target as written on the summary page:
+A `command` source runs a shell command, and a `file` source copies local files into `raw/`. Before either runs on a machine, a person at a terminal must approve its exact target, the way `direnv allow` works. loremd shows the command, or the expanded path or glob, and asks "Approve this on this machine?" (default No). The approval is stored in the user's config, keyed by the wiki's id and a SHA-256 of the connector and the target as written on the summary page:
 
 ```toml
 [[approvals]]

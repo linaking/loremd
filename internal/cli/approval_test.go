@@ -11,7 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-const approvalPrompt = "Run this on this machine?"
+const approvalPrompt = "Approve this on this machine?"
 
 // exists reports whether path is there: the mark a test command leaves when it runs.
 func exists(path string) bool {
