@@ -196,7 +196,13 @@ func sourcesRemoveCmd() *cobra.Command {
 			for _, l := range links {
 				fmt.Fprintln(out, l)
 			}
-			if len(links) > 0 && !force {
+			remove := force || len(links) == 0
+			if !remove && person() {
+				if remove, err = askConfirm("Remove it anyway, leaving broken links?"); err != nil {
+					return err
+				}
+			}
+			if !remove {
 				return fmt.Errorf("not removed: %d link(s) to %s; fix them or pass --force", len(links), s.Name)
 			}
 			if err := w.RemoveSource(s); err != nil {

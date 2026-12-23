@@ -163,6 +163,10 @@ func fileAnswer(cmd *cobra.Command, w *wiki.Wiki, a *wiki.Answer, title, kind st
 			if kind, err = askSelect("Page kind", kinds); err != nil {
 				return err
 			}
+		} else if person() {
+			if err := ask(question{field: picker("Page kind", kinds, &kind)}); err != nil {
+				return err
+			}
 		}
 	}
 	if !slices.Contains(kinds, kind) {

@@ -19,6 +19,10 @@ func interactive() bool {
 	return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
 }
 
+// person reports whether there's someone to offer an optional choice to. An agent
+// can have a terminal too (ADR 0004).
+func person() bool { return interactive() && !calledByAgent() }
+
 // missing is the error for a required argument when there's no terminal to ask at.
 func missing(what string) error {
 	return fmt.Errorf("missing %s (no terminal to prompt at)", what)

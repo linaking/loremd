@@ -106,4 +106,4 @@ The architecture decisions behind loremd, settled on 2026-12-21. Each one traces
 26. **Writing commands take a lock** (`.loremd/lock`) that names its holder and fails fast. Reads take no lock. A wiki may be mounted into several environments at once (principle 8).
    - The lock is a file created with an exclusive create, the way git's `index.lock` works. `flock` and `fcntl` locks can't outlive the process that opened a print-mode session, and aren't reliably exclusive across container bind mounts.
    - The lockfile also holds the session: which operation opened it, the title of its log entry and, for ingest, the exact batch the agent was given.
-   - A stale lock is never taken over automatically, because process and host checks mean nothing across containers. `--force` removes another holder's lock, printing whose it was.
+   - A stale lock is never taken over automatically, because process and host checks mean nothing across containers. `--force` removes another holder's lock, printing whose it was. At a terminal, a person is shown the holder and asked instead, with no as the default.

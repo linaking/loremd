@@ -332,6 +332,7 @@ func TestAddAGraphifyReportThroughThePrompts(t *testing.T) {
 	answer("A project Graphify has analyzed", "~/foo\r")
 	answer("Pull again every", "\r")
 	answer("proposed change", "\r")
+	answer("Page title", "\r")
 	answer(`Add it as "`, "y\r")
 	answer(approvalPrompt, "y\r")
 	wait()

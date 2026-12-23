@@ -22,6 +22,9 @@ type Problem struct {
 	key  string // for an uncited claim, its entry in uncited.txt
 }
 
+// Uncited reports whether the problem is a claim without a footnote.
+func (p Problem) Uncited() bool { return p.key != "" }
+
 func (p Problem) String() string { return fmt.Sprintf("%s:%d: %s", p.Path, p.Line, p.Msg) }
 
 var (

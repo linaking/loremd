@@ -9,7 +9,7 @@ import (
 )
 
 // lock takes the wiki's lock for op. With force, it first removes another
-// holder's lock and says whose it was.
+// holder's lock and says whose it was. Without it, a person is asked whether to.
 func lock(cmd *cobra.Command, w *wiki.Wiki, op string, force bool) error {
 	if force {
 		held, err := w.BreakLock()
@@ -17,10 +17,37 @@ func lock(cmd *cobra.Command, w *wiki.Wiki, op string, force bool) error {
 			return err
 		}
 		if held != nil {
-			fmt.Fprintf(cmd.OutOrStdout(), "Removed the lock held by %s\n", held)
+			noteRemovedLock(cmd, held)
 		}
 	}
-	return w.Lock(op)
+	err := w.Lock(op)
+	var locked *wiki.LockedError
+	if !errors.As(err, &locked) || !person() {
+		return err
+	}
+	held, title := locked.Lock, "Remove the lock?"
+	if held.Title != "" {
+		fmt.Fprintf(cmd.OutOrStdout(), "A session is open, held by %s\n", held)
+		title = "Remove its lock and abandon that session?"
+	} else {
+		fmt.Fprintf(cmd.OutOrStdout(), "The wiki is locked by %s\n", held)
+	}
+	ok, askErr := askConfirm(title)
+	if askErr != nil || !ok {
+		return errors.Join(askErr, err)
+	}
+	removed, err := w.BreakLockHeldBy(held)
+	if err != nil {
+		return err
+	}
+	if removed {
+		noteRemovedLock(cmd, held)
+	}
+	return w.Lock(op) // fails, naming them, if someone else took the lock meanwhile
+}
+
+func noteRemovedLock(cmd *cobra.Command, held *wiki.Lock) {
+	fmt.Fprintf(cmd.OutOrStdout(), "Removed the lock held by %s\n", held)
 }
 
 // commitLocked refuses raw sources changed without a pull, then lints the whole wiki and, if it passes, drops
