@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -70,7 +71,8 @@ func addCmd() *cobra.Command {
 			if err := lock(cmd, w, "add", force); err != nil {
 				return err
 			}
-			defer func() { err = errors.Join(err, w.Unlock()) }()
+			unlock := sync.OnceValue(w.Unlock)
+			defer func() { err = errors.Join(err, unlock()) }()
 
 			p, err := c.Preview(connector.Request{Protocol: connector.Protocol, Message: "preview", Target: target})
 			if err != nil {
@@ -127,12 +129,20 @@ func addCmd() *cobra.Command {
 			if _, _, err := w.Commit("add", name, src); err != nil {
 				return err
 			}
+			var agentErr error
 			if needs != nil {
-				fmt.Fprintf(out, "Added %s. It isn't pulled yet: 1 source needs the agent (loremd pull --pending)\n", name)
-				return nil
+				if err := unlock(); err != nil {
+					return err
+				}
+				var left []pendingSource
+				left, agentErr = pullWithAgent(cmd, w, []pendingSource{{name, needs.Round}})
+				if len(left) > 0 {
+					fmt.Fprintf(out, "Added %s. It isn't pulled yet: 1 source needs the agent (loremd pull --pending)\n", name)
+					return agentErr
+				}
 			}
 			fmt.Fprintf(out, "Added %s and pulled it into %s\n", name, src.Raw)
-			return nil
+			return agentErr
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "summary page name (default: the source's title)")
@@ -292,8 +302,13 @@ func pullCmd() *cobra.Command {
 		Short: "Pull what's due from every source, or pull one source now",
 		Long: `Pull what's due from every source, or pull one source now.
 
-Some sources can only be reached by the agent, through MCP. A pull writes nothing
-for those and counts them. The agent finishes them in two steps:
+Some sources can only be reached by the agent, through MCP. At a terminal, loremd runs
+your agent command to finish those (loremd ingest --help describes it). The agent must
+be allowed to use the source's MCP tools: allow them in the agent command, such as
+--allowedTools "Bash(loremd *)" "mcp__docs__search", or in the agent's own settings.
+
+Without a terminal, or when an agent is the caller, a pull writes nothing for those and
+counts them. The calling agent finishes them in two steps:
 
   loremd pull --pending [source]   prints the calls to make, as JSON:
       [{"source": ..., "calls": [{"tool": ..., "arguments": {...}}], "state": ...}]
@@ -324,7 +339,8 @@ prints another round of calls in the same form as --pending.`,
 			if err := lock(cmd, w, "pull", force); err != nil {
 				return err
 			}
-			defer func() { err = errors.Join(err, w.Unlock()) }()
+			unlock := sync.OnceValue(w.Unlock)
+			defer func() { err = errors.Join(err, unlock()) }()
 
 			now := time.Now()
 			var failed failures
@@ -392,6 +408,18 @@ prints another round of calls in the same form as --pending.`,
 				} else {
 					fmt.Fprintf(out, "Nothing new from %s\n", strings.Join(pulled, ", "))
 				}
+				if deliver {
+					if err := noteDelivered(pulled[0]); err != nil {
+						return err
+					}
+				}
+			}
+			var agentErr error
+			if len(waiting) > 0 && !deliver {
+				if err := unlock(); err != nil {
+					return err
+				}
+				waiting, agentErr = pullWithAgent(cmd, w, waiting)
 			}
 			switch {
 			case len(waiting) > 0 && deliver:
@@ -411,7 +439,7 @@ prints another round of calls in the same form as --pending.`,
 			if len(failed) > 0 && deliver {
 				return fmt.Errorf("%s wasn't pulled", failed[0])
 			}
-			return failed.err()
+			return errors.Join(agentErr, failed.err())
 		},
 	}
 	cmd.Flags().BoolVar(&force, "force", false, "remove another holder's lock first, printing whose it was")

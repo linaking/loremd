@@ -112,6 +112,7 @@ func TestAddAtSilentTerminal(t *testing.T) {
 // summary page name prompt, and checks each gets its own reason (#39).
 func TestAddSaysWhyANameWontDo(t *testing.T) {
 	env(t)
+	t.Setenv("LOREMD_AGENT", "1") // the source needs an agent, and this test isn't about asking for one
 	installFixture(t)
 	dir := newWiki(t, "w")
 	write(t, filepath.Join(dir, "entity", "taken.md"), "---\nkind: entity\n---\n")

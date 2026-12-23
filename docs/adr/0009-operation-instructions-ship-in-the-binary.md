@@ -1,6 +1,6 @@
 # Operation instructions ship in the binary, not the skill
 
-`loremd skill install` writes a single SKILL.md of about 100 lines: the rules that must survive compaction, a table from user intent to the exact command, and the MCP pull loop. The instructions for each LLM operation (`ingest.md`, `query.md`, `state.md`, `lint.md`, `add-source.md`) are embedded in the binary. Each command's `--print` output includes its instructions, with the schema and the input, in one fixed document. Run mode pipes the same document to the agent on stdin.
+`loremd skill install` writes a single SKILL.md of about 100 lines: the rules that must survive compaction, a table from user intent to the exact command, and the MCP pull loop. The instructions for each LLM operation (`ingest.md`, `query.md`, `state.md`, `lint.md`, `add-source.md`, `pull.md`) are embedded in the binary. Each command's `--print` output includes its instructions, with the schema and the input, in one fixed document. Run mode pipes the same document to the agent on stdin.
 
 We chose this because an installed skill is a copy that goes stale: upgrading loremd changes its commands and checks, but the files in `~/.claude/skills/` stay as they were until someone reinstalls. With the instructions in the binary, the agent always gets the ones that match the CLI it's calling. It also makes the binary the single source for both modes, which ADR 0004 requires. It changes the first plan of one skill reference file per operation.
 

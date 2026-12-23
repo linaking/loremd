@@ -36,7 +36,7 @@ as a page.` + agentHelp,
 			if question = strings.TrimSpace(question); question == "" {
 				return errors.New("the question is empty")
 			}
-			command, err := agentCommand(print)
+			command, err := agentCommand(cmd, print)
 			if err != nil {
 				return err
 			}

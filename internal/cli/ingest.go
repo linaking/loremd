@@ -27,7 +27,9 @@ loremd commit. An open session holds the wiki's lock. loremd commit --abort aban
 			if err != nil {
 				return err
 			}
-			command, err := agentCommand(print)
+			// With nothing pending there's no agent to ask for. openIngest reports an error here again.
+			items, _, err := w.NextBatch()
+			command, err := agentCommand(cmd, print || err != nil || len(items) == 0)
 			if err != nil {
 				return err
 			}
@@ -48,7 +50,7 @@ loremd commit. An open session holds the wiki's lock. loremd commit --abort aban
 			if err := runSession(cmd, w, command, doc.String()); err != nil {
 				return err
 			}
-			items, _, err := w.NextBatch()
+			items, _, err = w.NextBatch()
 			if len(items) > 0 {
 				fmt.Fprintln(cmd.OutOrStdout(), "More raw sources are pending. Run loremd ingest again for the next batch.")
 			}

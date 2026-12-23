@@ -78,7 +78,7 @@ The answer cites the summary page each claim came from. If the wiki doesn't know
 
 ## Without opening Claude Code
 
-loremd can run Claude Code for you. Add this to `~/.config/loremd/config.toml`:
+loremd can run Claude Code for you. The first time a command needs it, loremd shows the command it would use, asks you to confirm, and saves it to `~/.config/loremd/config.toml`:
 
 ```toml
 [agent]
@@ -91,6 +91,10 @@ Then steps 4 and 5 are:
 loremd ingest
 loremd query "What are the three layers of an LLM wiki?"
 ```
+
+To use another agent or other flags, edit that command. It can be any shell command that reads its instructions on stdin.
+
+Some connectors reach their source through an MCP server, which only the agent can call. In a terminal, `loremd pull` and `loremd add` run the agent for those too. It must be allowed to use the source's MCP tools: add them to `--allowedTools`, such as `--allowedTools "Bash(loremd *)" "mcp__docs__search"`, or allow them in Claude Code's own settings. If it can't finish a source, loremd names the tools the source needs, and the source stays due.
 
 ## From here
 

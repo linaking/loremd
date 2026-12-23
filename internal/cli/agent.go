@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,7 +31,13 @@ var (
 	lintDoc string
 	//go:embed instructions/add-source.md
 	addSourceDoc string
+	//go:embed instructions/pull.md
+	pullDoc string
 )
+
+// claudeCommand is the agent command for Claude Code, suggested in the help and
+// offered when claude is on PATH.
+const claudeCommand = `claude -p --permission-mode acceptEdits --allowedTools "Bash(loremd *)" --add-dir "$LOREMD_WIKI"`
 
 const agentHelp = `
 
@@ -39,9 +46,11 @@ the agent itself. The command is any shell command that reads its instructions o
 It starts outside the wiki, with the wiki's path in $LOREMD_WIKI. For Claude Code:
 
   [agent]
-  command = 'claude -p --permission-mode acceptEdits --allowedTools "Bash(loremd *)" --add-dir "$LOREMD_WIKI"'
+  command = '` + claudeCommand + `'
 
-Without one, or with --print, it prints the same instructions for the calling agent.`
+Without one, at a terminal, loremd offers to use Claude Code if it's on your PATH, or
+else asks for a command, and saves your answer. With --print, when an agent is the
+caller, or with no command to use, it prints the same instructions for the calling agent.`
 
 // agentDocument is the one document an operation gives the agent, in both modes:
 // the rules, the schema, the input and the operation's instructions.
@@ -55,16 +64,55 @@ func agentDocument(w *wiki.Wiki, input, instructions string) (string, error) {
 	return fmt.Sprintf("%s\n%s\n%s\n%s", fill(rulesDoc), schema, input, fill(instructions)), nil
 }
 
-// agentCommand is the configured agent command, or "" for print mode.
-func agentCommand(print bool) (string, error) {
-	if print {
+// calledByAgent reports whether an agent is running loremd: one loremd started
+// (runAgent sets LOREMD_AGENT), or any Claude Code session (which sets CLAUDECODE).
+func calledByAgent() bool {
+	return os.Getenv("LOREMD_AGENT") != "" || os.Getenv("CLAUDECODE") != ""
+}
+
+// agentCommand is the agent command to run, or "" for print mode. With none configured,
+// it asks the person at the terminal for one and saves it; declining gives "".
+// It may wait on that person, so don't hold the wiki's lock.
+func agentCommand(cmd *cobra.Command, print bool) (string, error) {
+	if print || calledByAgent() {
 		return "", nil
 	}
 	uc, err := wiki.LoadUserConfig()
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(uc.Agent.Command), nil
+	command := strings.TrimSpace(uc.Agent.Command)
+	if command != "" || !interactive() {
+		return command, nil
+	}
+	out := cmd.OutOrStdout()
+	if _, err := exec.LookPath("claude"); err == nil {
+		fmt.Fprintf(out, "This needs an agent, and none is configured. Claude Code is on your PATH, and loremd would run it with:\n\n  %s\n\n", claudeCommand)
+		if ok, err := askConfirm("Use this command from now on?"); err != nil || !ok {
+			return "", err
+		}
+		command = claudeCommand
+	} else {
+		fmt.Fprintln(out, "This needs an agent, and none is configured. An agent command is any shell command that reads its instructions on stdin.")
+		if command, err = askString("Agent command (leave empty to go on without one)", ""); err != nil {
+			return "", err
+		}
+		if command = strings.TrimSpace(command); command == "" {
+			return "", nil
+		}
+	}
+	uc.Agent.Command = command
+	return command, uc.Save()
+}
+
+// agentDir is the folder the agent starts in, created if it's missing.
+func agentDir() (string, error) {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(cache, "loremd", "agent")
+	return dir, os.MkdirAll(dir, 0o755)
 }
 
 // runAgent pipes doc to the agent command and its answer to out.
@@ -72,17 +120,13 @@ func agentCommand(print bool) (string, error) {
 // It never runs in the wiki: an agent may load settings and hooks from the directory
 // it starts in, and a teammate can push those (the reasoning of ADR 0008).
 func runAgent(cmd *cobra.Command, w *wiki.Wiki, command, doc string, out io.Writer) error {
-	cache, err := os.UserCacheDir()
+	dir, err := agentDir()
 	if err != nil {
-		return err
-	}
-	dir := filepath.Join(cache, "loremd", "agent")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 	fmt.Fprintln(cmd.ErrOrStderr(), "Running the agent. This can take a few minutes.")
 	c := exec.Command("sh", "-c", command)
-	c.Dir, c.Env = dir, append(os.Environ(), "LOREMD_WIKI="+w.Root)
+	c.Dir, c.Env = dir, append(os.Environ(), "LOREMD_WIKI="+w.Root, "LOREMD_AGENT=1")
 	c.Stdin, c.Stdout, c.Stderr = strings.NewReader(doc), out, cmd.ErrOrStderr()
 	start := time.Now()
 	err = c.Run()
@@ -125,4 +169,96 @@ func runSession(cmd *cobra.Command, w *wiki.Wiki, command, doc string) error {
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "The agent committed its changes to %s\n", w.Root)
 	return nil
+}
+
+// deliveredEnv names the file where pull --deliver notes each source it finished, so
+// the loremd that started the agent knows. The wiki can't tell it: pulling unchanged
+// content again on the same day changes nothing there.
+const deliveredEnv = "LOREMD_DELIVERED"
+
+// noteDelivered records that a delivery finished source, if a loremd is waiting to know.
+func noteDelivered(source string) error {
+	path := os.Getenv(deliveredEnv)
+	if path == "" {
+		return nil
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(f, source)
+	return errors.Join(err, f.Close())
+}
+
+// pullWithAgent has the agent finish the waiting sources, if a person at a terminal has
+// one to use, and returns those still waiting. The caller must have released the lock,
+// because the agent's loremd pull --deliver takes it.
+func pullWithAgent(cmd *cobra.Command, w *wiki.Wiki, waiting []pendingSource) ([]pendingSource, error) {
+	if !interactive() {
+		return waiting, nil
+	}
+	command, err := agentCommand(cmd, false)
+	if err != nil || command == "" {
+		return waiting, err
+	}
+	dir, err := agentDir()
+	if err != nil {
+		return waiting, err
+	}
+	// Under the agent's own folder, where it may write files.
+	results, err := os.MkdirTemp(dir, "pull-")
+	if err != nil {
+		return waiting, err
+	}
+	defer os.RemoveAll(results)
+	note := filepath.Join(results, "delivered")
+	if err := os.WriteFile(note, nil, 0o600); err != nil {
+		return waiting, err
+	}
+	if err := os.Setenv(deliveredEnv, note); err != nil { // runAgent passes the environment on
+		return waiting, err
+	}
+	defer os.Unsetenv(deliveredEnv)
+
+	var input strings.Builder
+	fmt.Fprintf(&input, "# Sources to pull\n\nThe wiki is at %s\n\nThe results folder is %s\n\n", visible(w.Root), visible(results))
+	if err := printCalls(&input, waiting); err != nil {
+		return waiting, err
+	}
+	doc, err := agentDocument(w, input.String(), pullDoc)
+	if err != nil {
+		return waiting, err
+	}
+	runErr := runAgent(cmd, w, command, doc, cmd.OutOrStdout())
+	b, err := os.ReadFile(note)
+	if err != nil {
+		return waiting, errors.Join(runErr, err)
+	}
+	delivered := strings.Split(string(b), "\n")
+	var done, tools []string
+	var left []pendingSource
+	for _, p := range waiting {
+		if slices.Contains(delivered, p.Source) {
+			done = append(done, p.Source)
+			continue
+		}
+		left = append(left, p)
+		for _, c := range p.Calls {
+			if !slices.Contains(tools, c.Tool) {
+				tools = append(tools, c.Tool)
+			}
+		}
+	}
+	if len(done) > 0 {
+		fmt.Fprintf(cmd.OutOrStdout(), "The agent pulled %s\n", strings.Join(done, ", "))
+	}
+	if runErr != nil || len(left) == 0 {
+		return left, runErr
+	}
+	path, err := wiki.UserConfigPath()
+	if err != nil {
+		return left, err
+	}
+	return left, fmt.Errorf("the agent left %d source(s) unfinished. Check that it may use %s: allow tools in the agent command in %s, or in the agent's own settings",
+		len(left), visible(strings.Join(tools, ", ")), path)
 }
