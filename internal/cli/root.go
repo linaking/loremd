@@ -4,6 +4,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"runtime/debug"
 
@@ -36,6 +37,14 @@ func NewRoot() *cobra.Command {
 	}
 	root.SetVersionTemplate("loremd {{.Version}}\n")
 	root.PersistentFlags().String("wiki", "", "wiki to act on, by name or path")
+	root.PersistentFlags().Bool("debug", false, "log what loremd does to stderr, for bug reports")
+	root.PersistentPreRun = func(cmd *cobra.Command, args []string) {
+		h := slog.DiscardHandler
+		if on, _ := cmd.Flags().GetBool("debug"); on {
+			h = slog.NewTextHandler(cmd.ErrOrStderr(), &slog.HandlerOptions{Level: slog.LevelDebug})
+		}
+		slog.SetDefault(slog.New(h))
+	}
 	root.AddCommand(initCmd(), addCmd(), pullCmd(), ingestCmd(), queryCmd(), fileCmd(), stateCmd(), sourcesCmd(), connectorsCmd(), schemaCmd(), wikiCmd(), lintCmd(), commitCmd(), todoCmd(), skillCmd())
 	return root
 }
@@ -45,6 +54,9 @@ func NewRoot() *cobra.Command {
 func resolve(cmd *cobra.Command) (*wiki.Wiki, error) {
 	flag, _ := cmd.Flags().GetString("wiki")
 	w, err := wiki.Resolve(flag)
+	if err == nil {
+		slog.Debug("resolved wiki", "root", w.Root)
+	}
 	if !errors.Is(err, wiki.ErrNoWiki) || !interactive() {
 		return w, err
 	}
@@ -56,7 +68,11 @@ func resolve(cmd *cobra.Command) (*wiki.Wiki, error) {
 	if err != nil {
 		return nil, err
 	}
-	return uc.Open(name)
+	w, err = uc.Open(name)
+	if err == nil {
+		slog.Debug("resolved wiki", "root", w.Root)
+	}
+	return w, err
 }
 
 func schemaCmd() *cobra.Command {

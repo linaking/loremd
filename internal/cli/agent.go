@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/linaking/loremd/internal/wiki"
 	"github.com/spf13/cobra"
@@ -82,7 +84,10 @@ func runAgent(cmd *cobra.Command, w *wiki.Wiki, command, doc string, out io.Writ
 	c := exec.Command("sh", "-c", command)
 	c.Dir, c.Env = dir, append(os.Environ(), "LOREMD_WIKI="+w.Root)
 	c.Stdin, c.Stdout, c.Stderr = strings.NewReader(doc), out, cmd.ErrOrStderr()
-	if err := c.Run(); err != nil {
+	start := time.Now()
+	err = c.Run()
+	slog.Debug("exec", "argv", c.Args, "dir", c.Dir, "exit", c.ProcessState.ExitCode(), "took", time.Since(start), "err", err)
+	if err != nil {
 		return fmt.Errorf("the agent command failed: %w", err)
 	}
 	return nil

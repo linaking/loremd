@@ -64,7 +64,7 @@ What loremd must do is in [`docs/product.md`](docs/product.md), and how it's bui
 
 ## Contributing
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md). Report security issues as [`SECURITY.md`](SECURITY.md) describes.
+See [`CONTRIBUTING.md`](CONTRIBUTING.md). When reporting a bug, run the failing command again with `--debug` and attach what it writes to stderr: the wiki it used and every command it ran. Check it for secrets first, since a command you configured is logged as written. Report security issues as [`SECURITY.md`](SECURITY.md) describes.
 
 ## License
 

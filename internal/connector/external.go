@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -141,7 +142,9 @@ func (e external) call(ctx context.Context, req Request, answer any) error {
 	cmd.Stdin, cmd.Stdout = bytes.NewReader(in), &out
 	// Don't wait forever on a process the connector left holding its stdout.
 	cmd.WaitDelay = time.Second
+	start := time.Now()
 	runErr := cmd.Run()
+	slog.Debug("exec", "argv", cmd.Args, "dir", cmd.Dir, "exit", cmd.ProcessState.ExitCode(), "took", time.Since(start), "err", runErr)
 
 	var said struct {
 		Error string `json:"error"`

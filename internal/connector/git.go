@@ -8,11 +8,15 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
+	"net/url"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -299,10 +303,25 @@ func runGit(dir string, args ...string) (string, error) {
 	// Never stop to ask for credentials. Targets can arrive from a teammate's push;
 	// git's default protocol.allow already refuses command-running transports (ADR 0008).
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	start := time.Now()
 	out, err := cmd.Output()
+	slog.Debug("exec", "argv", redact(cmd.Args), "dir", cmd.Dir, "exit", cmd.ProcessState.ExitCode(), "took", time.Since(start), "err", err)
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
 		return "", fmt.Errorf("git %s: %s", args[0], strings.TrimSpace(string(ee.Stderr)))
 	}
 	return string(out), err
+}
+
+// redact hides credentials in URL arguments, such as a token in a clone URL.
+func redact(args []string) []string {
+	out := slices.Clone(args)
+	for i, a := range out {
+		// Not url.Redacted: it keeps a token given as the user name.
+		if u, err := url.Parse(a); err == nil && u.User != nil {
+			u.User = url.User("redacted")
+			out[i] = u.String()
+		}
+	}
+	return out
 }

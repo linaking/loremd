@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -57,7 +59,9 @@ func (c Command) Pull(req Request) (Pull, error) {
 	var stderr bytes.Buffer
 	cmd := exec.Command("sh", "-c", req.Target)
 	cmd.Dir, cmd.Stderr = home, &stderr
+	start := time.Now()
 	out, err := cmd.Output()
+	slog.Debug("exec", "argv", cmd.Args, "dir", cmd.Dir, "exit", cmd.ProcessState.ExitCode(), "took", time.Since(start), "err", err)
 	if err != nil {
 		if msg := strings.TrimSpace(stderr.String()); msg != "" {
 			return Pull{}, fmt.Errorf("the command failed: %w: %s", err, msg)
