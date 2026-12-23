@@ -53,7 +53,7 @@ Only the agent can call an MCP server. When you need one, answer `pull` with the
 {"calls": [{"tool": "mcp__docs__search", "arguments": {"query": "payments"}}], "state": {"round": 1}}
 ```
 
-loremd writes nothing and reports that the source needs the agent. `loremd pull --pending` asks you again and prints the calls, so the same target and pull record must give the same calls. The agent makes them and pipes the results to `loremd pull --deliver <source>`, which sends you another `pull` with the results added:
+loremd writes nothing. At a terminal it runs the user's agent to make the calls; otherwise it reports that the source needs the agent. `loremd pull --pending` asks you again and prints the calls, so the same target and pull record must give the same calls. The agent makes them and pipes the results to `loremd pull --deliver <source>`, which sends you another `pull` with the results added:
 
 ```json
 {"protocol": 1, "message": "pull", "target": "payments", "dir": "/tmp/loremd-pull-456",

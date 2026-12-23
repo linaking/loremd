@@ -17,7 +17,7 @@ type UserConfig struct {
 	Default string            `toml:"default,omitempty"`
 	Wikis   map[string]string `toml:"wikis"`
 	Agent   struct {
-		// Command is a shell command that reads its instructions on stdin. Setting it turns on run mode (ADR 0004).
+		// Command is a shell command that reads its instructions on stdin. Having one turns on run mode (ADR 0004).
 		Command string `toml:"command,omitempty"`
 	} `toml:"agent,omitempty"`
 	// Approvals are the command and file sources a person let run on this machine.

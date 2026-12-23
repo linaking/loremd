@@ -16,6 +16,8 @@ func env(t *testing.T) {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("LOREMD_WIKI", "")
+	t.Setenv("LOREMD_AGENT", "")
+	t.Setenv("CLAUDECODE", "") // set when an agent runs these tests
 	t.Setenv("GIT_AUTHOR_NAME", "Ada Lovelace")
 	t.Setenv("GIT_AUTHOR_EMAIL", "ada@example.com")
 	t.Setenv("GIT_COMMITTER_NAME", "Ada Lovelace")

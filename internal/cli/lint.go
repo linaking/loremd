@@ -82,7 +82,7 @@ them until their text changes, and loremd commit drops each one once it's cited 
 			}
 			var command, doc string
 			if llm {
-				if command, err = agentCommand(print); err != nil {
+				if command, err = agentCommand(cmd, print); err != nil {
 					return err
 				}
 				if doc, err = lintDocument(w, problems); err != nil {
