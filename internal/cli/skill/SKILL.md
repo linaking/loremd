@@ -36,7 +36,7 @@ Work that needs you:
 | File the answer you just gave | Follow the end of what `query --print` printed |
 | Add a source | `loremd add --print` |
 | Turn pulled sources into pages | `loremd ingest --print`, again until it says nothing is pending |
-| Bring the wiki up to date | `loremd pull`, then the pull loop below if a source needs you, then ingest |
+| Bring the wiki up to date | `loremd pull --due`, then the pull loop below if a source needs you, then ingest |
 | Record something they know | `loremd state --print "<what they said, in their words>"` |
 | Check for contradictions and stale claims | `loremd lint --llm --print` |
 
@@ -45,7 +45,7 @@ Work the CLI does alone:
 | The user wants to | Run |
 |---|---|
 | Start a wiki | `loremd init <dir> --name <name>`, plus `--default` to make it the default |
-| Pull what's due | `loremd pull` |
+| Pull what's due | `loremd pull --due` |
 | Refresh one source now | `loremd pull "<source>"` |
 | See the sources | `loremd sources` |
 | Mark a source shipped or proposed | `loremd sources edit "<source>" --shipped` or `--proposed` |
@@ -77,7 +77,7 @@ Some sources are read through an MCP server, which loremd can't call. When you r
 
 If a skill covers the source's kind, such as one shipped with its connector, load it first and follow it. It may deliver the results for you, so you never handle them. Otherwise:
 
-1. Run `loremd pull --pending`. It prints JSON, one entry per source:
+1. Run `loremd pull --pending --due`, or `--pending "<source>"` for one source. It prints JSON, one entry per source:
    `[{"source": "...", "calls": [{"tool": "...", "arguments": {...}}], "state": ...}]`
 2. Make every call of one source, with exactly that tool and those arguments. If you don't have the tool, name the source and the tool to the user and go on to the next source.
 3. Write the results to a temporary file outside the wiki. Copy `tool`, `arguments` and `state` as printed, leaving `state` out if there was none. Put what each tool returned in `result`, complete and unchanged:

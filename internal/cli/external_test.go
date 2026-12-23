@@ -81,7 +81,7 @@ esac`)
 	clean(t, dir)
 
 	backdate(t, dir, "Whole")
-	mustRun(t, "pull", "--wiki", dir)
+	mustRun(t, "pull", "--due", "--wiki", dir)
 	if got := git(t, dir, "show", "--format=", "--name-only", "HEAD"); strings.Contains(got, "raw/") || !strings.Contains(got, "summary/sum-Whole.md") {
 		t.Errorf("a due pull of unchanged content changed:\n%s", got)
 	}
@@ -115,7 +115,7 @@ func TestRejectedCandidateIsReportedAndOthersStillPull(t *testing.T) {
 	}
 	onPath(t, bin)
 
-	out, err := run(t, "pull", "--wiki", dir)
+	out, err := run(t, "pull", "--due", "--wiki", dir)
 	if err == nil || !strings.Contains(out, "sum-Bad: ") || !strings.Contains(out, "protocol version 99") || !strings.Contains(out, "Pulled sum-good") {
 		t.Fatalf("got %v:\n%s", err, out)
 	}
@@ -201,14 +201,14 @@ func TestAgentLoop(t *testing.T) {
 
 	// Without the agent, nothing is written and it isn't a failure.
 	mustRun(t, "add", "fixture", "other", "--wiki", dir, "--every", "1w", "--yes")
-	if out := mustRun(t, "pull", "--wiki", dir); !strings.Contains(out, "2 sources need the agent") {
+	if out := mustRun(t, "pull", "--due", "--wiki", dir); !strings.Contains(out, "2 sources need the agent") {
 		t.Errorf("pull:\n%s", out)
 	}
 	pendingOut := mustRun(t, "pull", "--pending", "sum-payments", "--wiki", dir)
 	if again := mustRun(t, "pull", "--pending", "sum-payments", "--wiki", dir); again != pendingOut {
 		t.Errorf("--pending isn't repeatable:\n%s\n%s", pendingOut, again)
 	}
-	if all := mustRun(t, "pull", "--pending", "--wiki", dir); !strings.Contains(all, `"source": "sum-other"`) || !strings.Contains(all, `"source": "sum-payments"`) {
+	if all := mustRun(t, "pull", "--pending", "--due", "--wiki", dir); !strings.Contains(all, `"source": "sum-other"`) || !strings.Contains(all, `"source": "sum-payments"`) {
 		t.Errorf("--pending of everything due:\n%s", all)
 	}
 
@@ -242,7 +242,7 @@ func TestAgentLoop(t *testing.T) {
 	if commitCount(t, dir) == before {
 		t.Error("nothing committed")
 	}
-	if out := mustRun(t, "pull", "--pending", "--wiki", dir); strings.Contains(out, "payments") {
+	if out := mustRun(t, "pull", "--pending", "--due", "--wiki", dir); strings.Contains(out, "payments") {
 		t.Errorf("a delivered source is still pending:\n%s", out)
 	}
 

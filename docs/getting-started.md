@@ -114,7 +114,7 @@ Some connectors reach their source through an MCP server, which only the agent c
 
 | To | Ask Claude, or run |
 |---|---|
-| Bring the wiki up to date | `loremd pull`, then `loremd ingest` |
+| Bring the wiki up to date | `loremd pull --due`, then `loremd ingest` |
 | Record something you know that isn't written down | `loremd state "<what you know>"` |
 | See, change or remove sources | `loremd sources`, `loremd sources edit`, `loremd sources remove` |
 | Check citations and links | `loremd lint`, or `loremd lint --llm` to look for contradictions too |

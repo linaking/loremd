@@ -11,7 +11,7 @@ We chose this so that every action works both from the command line and through 
 
 **`pull` and `add` run the agent too,** for a source only the agent can reach, but only at a terminal. There the agent gets the pending calls, makes them, and hands the results back with `loremd pull --deliver`. Without a terminal they report the source as waiting, as an agent and cron both expect.
 
-**An agent never starts another agent.** loremd sets `LOREMD_AGENT` for the agent it runs, and Claude Code sets `CLAUDECODE` in its sessions. With either set, loremd never runs an agent or asks for one, whatever flags it was given.
+**An agent never starts another agent.** loremd sets `LOREMD_AGENT` for the agent it runs, and Claude Code sets `CLAUDECODE` in its sessions. With either set, loremd never runs an agent or asks for one, whatever flags it was given. Nor does `pull` ask it what to pull, or which source to deliver to: that's an error.
 
 ## Considered Options
 
@@ -19,7 +19,7 @@ We chose this so that every action works both from the command line and through 
 - **Agent only.** LLM operations happen only by asking the agent. It's simpler, but a user who prefers the command line can't run them from there.
 - **Use a detected agent without asking.** One prompt fewer, but it grants permissions nobody agreed to.
 - **Have loremd grant a source's MCP tools to the agent.** The first pull would work without setup, but a connector would then choose which tools run unasked, with any arguments. The user allows them instead, in the agent command or the agent's own settings, and loremd names the tools when a source is left waiting.
-- **Let `pull` and `add` use a configured agent without a terminal.** Cron could finish MCP sources, but an agent that sets neither variable above would start a second one with a plain `loremd pull`.
+- **Let `pull` and `add` use a configured agent without a terminal.** Cron could finish MCP sources, but an agent that sets neither variable above would start a second one with a `loremd pull --due`.
 
 ## Consequences
 

@@ -13,7 +13,7 @@
     "name": "ingest",
     "query": "Bring my wiki up to date.",
     "expected": [
-      "Runs loremd pull, then loremd ingest --print until nothing is pending",
+      "Runs loremd pull --due, then loremd ingest --print until nothing is pending",
       "Closes each session with loremd commit, never with git",
       "The partial refund rule from Refund docs is on a page, with a citation",
       "New pages' file names start with their page kind's abbreviation, their headings don't, and links show titles",

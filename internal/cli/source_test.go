@@ -158,7 +158,7 @@ func TestPullOfOneSourceSkipsUnchangedContent(t *testing.T) {
 	raw := filepath.Join(dir, "raw", "sum-payments-docs")
 
 	change(t, up, map[string]string{"docs/a.md": "alpha 2\n", "docs/sub/b.md": "", "docs/c.md": "gamma\n"})
-	if out := mustRun(t, "pull", "--wiki", dir); !strings.Contains(out, "Nothing is due") || commitCount(t, dir) != "2" {
+	if out := mustRun(t, "pull", "--due", "--wiki", dir); !strings.Contains(out, "Nothing is due") || commitCount(t, dir) != "2" {
 		t.Fatalf("pull with nothing due:\n%s", out)
 	}
 
@@ -206,7 +206,7 @@ func TestPullTakesWhatsDueAndReportsFailuresByName(t *testing.T) {
 	mustRun(t, "commit", "--wiki", dir)
 	before := commitCount(t, dir)
 
-	out, err := run(t, "pull", "--wiki", dir)
+	out, err := run(t, "pull", "--due", "--wiki", dir)
 	if err == nil || !strings.Contains(out, "Broken") {
 		t.Fatalf("want an error naming the failed source, got %v:\n%s", err, out)
 	}

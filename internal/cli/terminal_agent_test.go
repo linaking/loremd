@@ -96,14 +96,14 @@ func TestDetectedAgentIsConfirmedOnceAndSaved(t *testing.T) {
 	}
 
 	// Declining leaves the source waiting and saves nothing.
-	screen, answer, wait := startCLI(t, "pull", "--wiki", dir)
+	screen, answer, wait := startCLI(t, "pull", "--due", "--wiki", dir)
 	answer("Use this command", "n")
 	wait()
 	if !strings.Contains(screen(), "1 source needs the agent") || strings.Contains(savedConfig(t), "claude") {
 		t.Errorf("declined:\n%s", screen())
 	}
 
-	_, answer, wait = startCLI(t, "pull", "--wiki", dir)
+	_, answer, wait = startCLI(t, "pull", "--due", "--wiki", dir)
 	answer("--permission-mode acceptEdits", "") // the exact command is shown first
 	answer("Use this command", "y")
 	wait()
@@ -170,7 +170,7 @@ func TestNoAgentIsStartedByAnAgentOrWithoutATerminal(t *testing.T) {
 	doc := useAgent(t, deliverScript("sum-one"))
 
 	// Without a terminal, add and pull report, even with an agent configured.
-	for _, args := range [][]string{{"add", "fixture", "q", "--name", "one", "--once", "--yes"}, {"pull"}} {
+	for _, args := range [][]string{{"add", "fixture", "q", "--name", "one", "--once", "--yes"}, {"pull", "--due"}} {
 		if out := mustRun(t, append(args, "--wiki", dir)...); !strings.Contains(out, "1 source needs the agent") {
 			t.Errorf("%v:\n%s", args, out)
 		}
@@ -181,7 +181,7 @@ func TestNoAgentIsStartedByAnAgentOrWithoutATerminal(t *testing.T) {
 		if out := mustRun(t, "query", "Why?", "--wiki", dir); !strings.Contains(out, "# Instructions: query") {
 			t.Errorf("%s: query:\n%s", name, out)
 		}
-		screen, _, wait := startCLI(t, "pull", "--wiki", dir)
+		screen, _, wait := startCLI(t, "pull", "--due", "--wiki", dir)
 		wait()
 		if !strings.Contains(screen(), "1 source needs the agent") {
 			t.Errorf("%s: pull:\n%s", name, screen())
@@ -192,7 +192,7 @@ func TestNoAgentIsStartedByAnAgentOrWithoutATerminal(t *testing.T) {
 	if err := os.Remove(filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "loremd", "config.toml")); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"pull", "--pending"}, {"query", "Why?", "--print"}} {
+	for _, args := range [][]string{{"pull", "--pending", "--due"}, {"query", "Why?", "--print"}} {
 		screen, _, wait := startCLI(t, append(args, "--wiki", dir)...)
 		wait()
 		if strings.Contains(screen(), "none is configured") {

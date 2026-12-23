@@ -57,7 +57,7 @@ func TestWithoutATerminalNothingUnapprovedRuns(t *testing.T) {
 		t.Error("the unapproved adds weren't committed")
 	}
 
-	out = mustRun(t, "pull", "--wiki", dir)
+	out = mustRun(t, "pull", "--due", "--wiki", dir)
 	if !strings.Contains(out, "Skipped sum-Cmd, sum-Notes: not approved") {
 		t.Errorf("pull didn't name the skipped sources:\n%s", out)
 	}
@@ -94,7 +94,7 @@ func TestApprovalAtATerminal(t *testing.T) {
 		t.Errorf("the command wasn't shown before asking:\n%q", shown)
 	}
 
-	_, answer, wait = startCLI(t, "pull", "--wiki", dir)
+	_, answer, wait = startCLI(t, "pull", "--due", "--wiki", dir)
 	answer(approvalPrompt, "y\r")
 	wait()
 	if got := read(t, filepath.Join(dir, "raw", "sum-cmd", "output.txt")); got != "hello\n" {
