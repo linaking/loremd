@@ -25,7 +25,15 @@ func addCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "add [source-kind] [target]",
 		Short: "Preview a source, confirm, write its summary page and pull it",
-		Args:  cobra.MaximumNArgs(2),
+		Long: `Preview a source, confirm, write its summary page and pull it.
+
+loremd connectors lists the source kinds. For docs with no git or markdown source,
+the url kind reads one web page as markdown:
+
+  loremd add url https://example.com/docs/ --every 4w
+
+A person approves each host once on this machine, and nothing is requested before.`,
+		Args: cobra.MaximumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			if print && len(args) > 0 {
 				return errors.New("--print only prints the instructions for adding a source; pass it alone, or drop it to add this source")
@@ -323,7 +331,7 @@ func titleProblem(w *wiki.Wiki, kind, title string) (string, error) {
 const unapprovedHint = "not approved on this machine. A person can approve it by running `loremd pull <source>` in a terminal."
 
 // approve reports whether s may run on this machine, asking the person at the
-// terminal if nobody has approved its exact target yet. Without a terminal the
+// terminal if nobody has approved it yet. Without a terminal the
 // answer is no, and no flag changes that: the agent can pass any flag (ADR 0008).
 func approve(out io.Writer, w *wiki.Wiki, s *wiki.Source, c connector.Connector) (bool, error) {
 	ok, err := w.Approved(s)

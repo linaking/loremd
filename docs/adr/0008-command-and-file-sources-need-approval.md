@@ -17,6 +17,8 @@ We chose this because a source is defined by its summary page, and summary pages
 
 A `graphify` source copies a project's report into `raw/`, so it needs the approval too. loremd shows the expanded path of the file it would copy.
 
+A `url` source needs one too, but it covers the host rather than the exact target ([ADR 0012](0012-url-sources-are-built-in-and-approved-per-host.md)).
+
 ## Considered Options
 
 - **Trust the wiki** like a Makefile. Simplest, but a wiki is shared by more people than a code repo usually is, and pulls happen routinely, often through the agent.
