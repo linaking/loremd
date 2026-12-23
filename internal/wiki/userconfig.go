@@ -20,7 +20,7 @@ type UserConfig struct {
 		// Command is a shell command that reads its instructions on stdin. Having one turns on run mode (ADR 0004).
 		Command string `toml:"command,omitempty"`
 	} `toml:"agent,omitempty"`
-	// Approvals are the command and file sources a person let run on this machine.
+	// Approvals are the sources a person let run on this machine.
 	Approvals []Approval `toml:"approvals,omitempty"`
 }
 

@@ -90,11 +90,20 @@ type Approvable interface {
 	ApprovalText(target string) (string, error)
 }
 
-// builtins are the built-in connectors by source kind.
-var builtins = map[string]Connector{"git": &Git{}, "command": Command{}, "file": File{}}
+// builtins are the built-in connectors by source kind, and sourceKinds the order
+// to offer them in.
+var builtins, sourceKinds = register(reportTools)
 
-// sourceKinds is the order to offer them in: git first, as the one whose remote repos need no approval.
-var sourceKinds = []string{"git", "command", "file"}
+// register puts git first, as the one whose remote repos need no approval.
+func register(tools []reportTool) (map[string]Connector, []string) {
+	m := map[string]Connector{"git": &Git{}, "command": Command{}, "file": File{}}
+	kinds := []string{"git", "command", "file"}
+	for _, t := range tools {
+		m[t.kind] = report{t}
+		kinds = append(kinds, t.kind)
+	}
+	return m, kinds
+}
 
 // SourceKinds lists the built-in source kinds, then those of the candidates on
 // PATH. It runs none of them, so a candidate may still fail the handshake.
