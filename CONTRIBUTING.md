@@ -19,6 +19,19 @@ go build ./...
 go test ./...
 ```
 
+## Code graph (optional)
+
+[Graphify](https://pypi.org/project/graphifyy/) builds a graph of the code that you and your coding agent can query. These commands make no model calls. Set it up once per clone:
+
+```sh
+uv tool install graphifyy   # or: pipx install graphifyy
+graphify extract . --code-only
+graphify cluster-only . --no-label
+graphify hook install
+```
+
+The git hooks then update the graph in the background after a commit, checkout, merge or rebase. It doesn't see uncommitted changes, and linked worktrees get no graph.
+
 ## Design changes
 
 - Use the terms in [`GLOSSARY.md`](GLOSSARY.md).
