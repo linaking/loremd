@@ -320,3 +320,26 @@ func TestAGraphifyReportNeedsApproval(t *testing.T) {
 		t.Errorf("raw = %q", got)
 	}
 }
+
+// Everything add leaves out is asked for, then the approval, for a graphify source too.
+func TestAddAGraphifyReportThroughThePrompts(t *testing.T) {
+	home, _, _ := approvalEnv(t)
+	dir := newWiki(t, "w")
+	write(t, filepath.Join(home, "foo", "graphify-out", "GRAPH_REPORT.md"), "report\n")
+
+	screen, answer, wait := startCLI(t, "add", "--wiki", dir)
+	answer("Source kind", strings.Repeat(down, 3)+"\r")
+	answer("A project Graphify has analyzed", "~/foo\r")
+	answer("Pull again every", "\r")
+	answer("proposed change", "\r")
+	answer(`Add it as "`, "y\r")
+	answer(approvalPrompt, "y\r")
+	wait()
+
+	if got := read(t, filepath.Join(dir, "raw", "sum-graphify-report-foo", "GRAPH_REPORT.md")); got != "report\n" {
+		t.Errorf("raw = %q; output:\n%q", got, screen())
+	}
+	if page := read(t, filepath.Join(dir, "summary", "sum-Graphify report foo.md")); !strings.Contains(page, "interval: once\n") {
+		t.Errorf("summary page:\n%s", page)
+	}
+}
