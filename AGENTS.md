@@ -4,6 +4,8 @@
 
 Every change goes through a pull request, as [`CONTRIBUTING.md`](CONTRIBUTING.md) describes. Follow it.
 
+After opening the pull request for an issue, check every acceptance criterion on the issue against the change. Tick each box the change satisfies in the issue body, then tell the user which criteria are still unmet and why.
+
 ## Agent skills
 
 ### Issue tracker
