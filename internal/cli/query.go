@@ -93,7 +93,7 @@ func runQuery(cmd *cobra.Command, w *wiki.Wiki, command, question, doc string) e
 	if text == "" {
 		return errors.New("the agent gave no answer")
 	}
-	fmt.Fprintln(cmd.OutOrStdout(), text)
+	printAnswer(cmd.OutOrStdout(), text)
 	a, err := w.KeepAnswer(question, text, time.Now())
 	if err != nil {
 		return err
@@ -109,6 +109,17 @@ func runQuery(cmd *cobra.Command, w *wiki.Wiki, command, question, doc string) e
 		}
 	}
 	return offerIngest(cmd, w, text)
+}
+
+// printAnswer renders an answer for a person, and gives agents and pipes its Markdown.
+func printAnswer(w io.Writer, answer string) {
+	if width, ok := styled(w); ok {
+		if out, err := renderMarkdown(answer, width); err == nil {
+			printStyled(w, out)
+			return
+		}
+	}
+	fmt.Fprintln(w, answer)
 }
 
 // offerFile asks a person whether to file a, or else says how to later.
