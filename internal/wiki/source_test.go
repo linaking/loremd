@@ -44,7 +44,7 @@ func testWiki(t *testing.T) *wiki.Wiki {
 	} {
 		t.Setenv(k, v)
 	}
-	w, err := wiki.Init(filepath.Join(t.TempDir(), "w"), "w")
+	w, _, err := wiki.Init(filepath.Join(t.TempDir(), "w"), "w")
 	if err != nil {
 		t.Fatal(err)
 	}

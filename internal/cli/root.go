@@ -140,7 +140,7 @@ func initCmd() *cobra.Command {
 			if _, taken := uc.Wikis[name]; taken {
 				return fmt.Errorf("a wiki named %q already exists; pass another --name", name)
 			}
-			w, err := wiki.Init(abs, name)
+			w, ignored, err := wiki.Init(abs, name)
 			if err != nil {
 				return err
 			}
@@ -154,6 +154,9 @@ func initCmd() *cobra.Command {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Started wiki %s at %s\n", name, w.Root)
+			if ignored {
+				fmt.Fprintln(cmd.OutOrStdout(), "The enclosing repo ignores that folder, so the project won't track the wiki; it has a git repo of its own.")
+			}
 			if makeDefault {
 				fmt.Fprintf(cmd.OutOrStdout(), "It's now the default wiki.\n")
 			}

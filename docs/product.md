@@ -90,7 +90,7 @@ One deliberate difference: Karpathy keeps the schema in an agent instruction fil
    - Each wiki's schema defines its own page kinds, starting from a default set it can change.
    - loremd builds in only the kind its promises depend on: the summary page, which citations point to.
 6. **Plain files, any editor.**
-   - A wiki is a git repo of markdown (raw sources, pages and schema) plus a command-line tool. It has no database, and nothing about the wiki lives outside the repo. Only per-machine settings live outside it: wiki names, the agent command and source approvals.
+   - A wiki is a folder of markdown (raw sources, pages and schema) tracked by git, plus a command-line tool. The folder is its own repo or part of another project's. It has no database, and nothing about the wiki lives outside the folder. Only per-machine settings live outside it: wiki names, the agent command and source approvals.
    - Links and citations are standard Markdown, so pages render on GitHub and in Markdown previews. Obsidian gives the best reading experience, but nothing requires Obsidian or any other editor.
    - The wiki outlives the tool.
 7. **Generic core, custom connectors.**

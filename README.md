@@ -95,7 +95,7 @@ Ingest turns sources into pages, query asks questions against the wiki, and lint
 
 ## Under the hood
 
-- **A wiki is a git repo:** the raw sources, the pages and the schema. There's no database, and nothing about the wiki lives outside it.
+- **A wiki is a folder in git:** the raw sources, the pages and the schema, as its own repo or inside your project's. There's no database, and nothing about the wiki lives outside that folder.
 - **The CLI is a single Go binary.**
 - **Sources are fetched by connectors.** git, command output, local files, web pages and Graphify reports are built in. A new kind of source is a separate executable that speaks a small JSON protocol, written in any language, including sources reached through an MCP server. You can keep a connector private without forking loremd. See [Writing a connector](docs/connectors.md).
 - **The agent is Claude Code in v1.** Install the `loremd` plugin (`/plugin marketplace add linaking/loremd`, then `/plugin install loremd@loremd`) or run `loremd skill install`, then ask it from any directory. The plugin follows `main`, not the latest release. See [Getting started](docs/getting-started.md#1-install-loremd). Or let the CLI run it: in a terminal, loremd offers to the first time a command needs it, or set `agent.command` in your user config, as `loremd ingest --help` shows. The design isn't tied to it, so other agents can follow.
