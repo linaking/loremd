@@ -123,6 +123,7 @@ All of these must hold:
 - **Semantic or vector search.**
 - **Agents other than Claude Code.** The design must leave room for them.
 - **Running actions from inside Obsidian.** Planned for v2.
+- **A full terminal UI.** A long-term goal: manage, read and interact with wikis well enough that nobody needs the raw CLI, Obsidian or another Markdown viewer.
 - **Tracking what the wiki doesn't know.** When it can't answer, the answer says so.
 - **Access control or approval inside loremd.** The git host decides who may change a wiki. (Approving a command, local-file, local git, Graphify or url source to run on your own machine is a safety check, not access control.)
 - **Schema shared across wikis.** For example, rules supplied by an extension. This may come later; in v1, each wiki holds its own schema.
