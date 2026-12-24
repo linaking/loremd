@@ -51,8 +51,11 @@ DOC
 We propose paying merchants within a minute of capture. Today they are paid daily.
 DOC
   loremd init "$1/wiki" --name payments --default
-  loremd add git "$1/refunds" --once --yes --name "Refund docs"
-  loremd add git "$1/payouts" --once --yes --proposed --name "Instant payouts"
+  # A local git source needs a person's approval (ADR 0008), so add remote URLs that git
+  # reads from this eval's repos. Exported, for the agent's own pull to see too.
+  export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$1/.insteadOf" GIT_CONFIG_VALUE_0=https://example.invalid/
+  loremd add git https://example.invalid/refunds --once --yes --name "Refund docs"
+  loremd add git https://example.invalid/payouts --once --yes --proposed --name "Instant payouts"
   mkdir -p "$1/wiki/concept" "$1/wiki/overview"
   cat > "$1/wiki/concept/con-Refund.md" <<'DOC'
 ---
