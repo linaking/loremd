@@ -12,23 +12,21 @@
 
 </div>
 
----
-
 ## Why
 
-What you need to know is spread out: a design doc from last spring, a README two repos over, a ticket, a chat thread, and the memory of someone who just changed teams. And it keeps changing.
+What you need to know is spread out: a design doc from last spring, a README two repos over, a ticket, a chat thread, and the memory of someone who just changed teams. All of it keeps changing.
 
 An LLM can read all of that and give you a fluent answer. But you can't tell which parts are real, which were only ever proposed, or where it quietly blended two sources that disagree. Next month the answer is out of date, and checking it again means paying to re-read everything.
 
-loremd keeps a wiki of your domain that the LLM writes and keeps current, with the discipline an LLM doesn't have on its own:
+loremd keeps a wiki of your domain that the LLM writes and keeps current, and holds it to rules an LLM won't follow on its own:
 
 | | |
 |---|---|
-| 🔎 **Every answer is checkable** | Each claim cites its source: the document or the person it came from. |
-| 🚧 **Plans aren't facts** | A proposal stays marked as proposed until you say it shipped. |
-| ⚖️ **Disagreements surface** | When sources conflict and nothing settles it, loremd tells you instead of inventing a version where both are true. |
-| 🔄 **Staying current is cheap** | One command pulls whatever changed. Unchanged content is skipped and costs nothing. |
-| 📝 **Just markdown in git** | Reads well on GitHub and in Obsidian, works in any editor, and outlives the tool. |
+| **Every answer is checkable** | Each claim cites its source: the document or the person it came from. |
+| **Plans aren't facts** | A proposal stays marked as proposed until you say it shipped. |
+| **Disagreements surface** | When sources conflict and nothing settles it, loremd tells you. It doesn't invent a version where both are true. |
+| **Staying current is cheap** | One command pulls whatever changed. Unchanged content is skipped and costs nothing. |
+| **Just markdown in git** | Reads well on GitHub and in Obsidian, works in any editor, and outlives the tool. |
 
 ## Quick start
 
@@ -80,17 +78,17 @@ loremd implements Andrej Karpathy's [LLM Wiki](https://gist.github.com/karpathy/
 
 | Layer | What it is |
 |---|---|
-| **Raw sources** | Copies of your documents, which the LLM reads but never edits |
-| **Pages** | The wiki the LLM writes |
-| **Schema** | How the wiki is organized |
+| Raw sources | Copies of your documents, which the LLM reads but never edits |
+| Pages | The wiki the LLM writes |
+| Schema | How the wiki is organized |
 
-Three operations work on them: **ingest** turns sources into pages, **query** asks questions against the wiki, and **lint** keeps it healthy. loremd adds what the pattern leaves open: traceable citations, cheap refresh from sources you follow, honesty about evidence, and a real command line.
+Ingest turns sources into pages, query asks questions against the wiki, and lint keeps it healthy. loremd adds what the pattern leaves open: traceable citations, cheap refresh from sources you follow, honesty about evidence, and a real command line.
 
 ## Principles
 
 - **No LLM where none is needed.** Anything that can be done deterministically is, so the same inputs give the same result. The LLM is used for what genuinely needs judgment: ingesting, answering and reviewing.
 - **Two ways in.** Do everything from the command line or by asking your AI agent. When the agent does something that doesn't need an LLM, it runs the same command you would, so both paths give the same result.
-- **Works from anywhere.** Every action works from any directory, against any of your wikis. A wiki's rules travel with it, so they apply wherever the work runs. They don't sit in an agent instruction file that only loads inside the wiki's folder.
+- **Works from anywhere.** Every action works from any directory, against any of your wikis. A wiki's rules travel with it, so they apply wherever the work runs, even where an agent instruction file in the wiki's folder wouldn't load.
 - **A pleasant command line.** Interactive prompts, pickers, previews and readable output, and every command also runs non-interactively for scripts and agents.
 - **Fetched content is data.** Nothing pulled from a source is ever treated as instructions.
 - **Collaboration happens through git.** Anyone can add sources or state claims. Pull requests and repo permissions decide what gets in.
@@ -99,7 +97,7 @@ Three operations work on them: **ingest** turns sources into pages, **query** as
 
 - **A wiki is a git repo:** the raw sources, the pages and the schema. There's no database, and nothing about the wiki lives outside it.
 - **The CLI is a single Go binary.**
-- **Sources are fetched by connectors.** git, command output, local files, web pages and Graphify reports are built in. A new kind of source is a separate executable that speaks a small JSON protocol, written in any language, including sources reached through an MCP server. Private connectors stay private: there's nothing to fork. See [Writing a connector](docs/connectors.md).
+- **Sources are fetched by connectors.** git, command output, local files, web pages and Graphify reports are built in. A new kind of source is a separate executable that speaks a small JSON protocol, written in any language, including sources reached through an MCP server. You can keep a connector private without forking loremd. See [Writing a connector](docs/connectors.md).
 - **The agent is Claude Code in v1.** Install the `loremd` plugin (`/plugin marketplace add linaking/loremd`, then `/plugin install loremd@loremd`) or run `loremd skill install`, then ask it from any directory. The plugin follows `main`, not the latest release. See [Getting started](docs/getting-started.md#1-install-loremd). Or let the CLI run it: in a terminal, loremd offers to the first time a command needs it, or set `agent.command` in your user config, as `loremd ingest --help` shows. The design isn't tied to it, so other agents can follow.
 
 ## Docs
