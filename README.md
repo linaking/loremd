@@ -12,7 +12,7 @@ loremd keeps a wiki of your domain that the LLM writes and keeps current, with t
 - **Plans aren't written as facts.** A proposal stays marked as proposed until you say it shipped.
 - **Disagreements come out into the open.** When sources conflict and nothing settles it, loremd tells you instead of inventing a version where both are true.
 - **Staying current is cheap.** One command pulls whatever changed. Content that hasn't changed is skipped and costs nothing.
-- **It's just markdown in git.** It reads well in Obsidian, works in any editor, and outlives the tool.
+- **It's just markdown in git.** It reads well on GitHub and in Obsidian, works in any editor, and outlives the tool.
 
 > **Status:** v1, for Linux and macOS. [Get started](docs/getting-started.md): install loremd, start a wiki, and ask it a question.
 
@@ -41,7 +41,7 @@ loremd adds what the pattern leaves open: traceable citations, cheap refresh fro
 - **State what you know.** When there's no written source, record it as your own claim, with your name and the date, and mark it uncertain if it is.
 - **Track planned change.** Mark a source as proposed, such as an RFC, and its claims stay separate from what exists until you mark it shipped.
 - **Lint.** Find uncited claims, broken links and orphan pages without an LLM, and have the LLM check for contradictions and stale claims.
-- **Shape it to your domain.** Each wiki defines its own page kinds and its own rules in plain language. Pages form a hierarchy that doesn't depend on folders, so reorganizing never breaks links.
+- **Shape it to your domain.** Each wiki defines its own page kinds and its own rules in plain language. Pages form a hierarchy that doesn't depend on folders, so reorganizing never moves a file or breaks a link.
 - **Keep todos** on the pages they relate to, and list them across the whole wiki.
 
 ## Principles

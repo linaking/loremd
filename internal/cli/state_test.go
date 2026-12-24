@@ -31,7 +31,7 @@ func inOrder(t *testing.T, doc string, wants ...string) {
 func TestState(t *testing.T) {
 	env(t)
 	dir := ledgerWiki(t)
-	lock, page := filepath.Join(dir, ".loremd", "lock"), filepath.Join(dir, "entity", "ent-Ledger.md")
+	lock, page := filepath.Join(dir, ".loremd", "lock"), filepath.Join(dir, "pages", "ent-Ledger.md")
 	const claim = "I think ledgers\nsettle nightly"
 
 	// Without a git identity the claim has no one to cite, and no session opens.
@@ -50,10 +50,10 @@ func TestState(t *testing.T) {
 	if out, err := run(t, "state", "Another.", "--wiki", dir); err == nil || !strings.Contains(out, "a session is open") {
 		t.Errorf("a second state should fail and say a session is open: %v\n%s", err, out)
 	}
-	stated := strings.Replace(ledgerPage, "\n[^1]:", "\nLedgers settle nightly.[^2]\n\n[^2]: "+cite+" (uncertain)\n[^1]:", 1)
+	stated := strings.Replace(ledgerPage, "\n[^1]:", "\nLedgers settle nightly.[^2]\n\n[^2]: "+cite+" (uncertain)\n\n[^1]:", 1)
 	write(t, page, stated)
 	mustRun(t, "commit", "--wiki", dir)
-	if log := read(t, filepath.Join(dir, "log.md")); !strings.HasSuffix(log, "] state | I think ledgers settle nightly\n\n- updated [[ent-Ledger|Ledger]]\n") || exists(lock) {
+	if log := read(t, filepath.Join(dir, "log.md")); !strings.HasSuffix(log, "] state | I think ledgers settle nightly\n\n- updated [Ledger](pages/ent-Ledger.md)\n") || exists(lock) {
 		t.Errorf("session not closed with a log entry:\n%s", log)
 	}
 	clean(t, dir)
@@ -67,7 +67,7 @@ func TestState(t *testing.T) {
 	// Run mode gives the agent the same document and commits what it wrote.
 	write(t, page, ledgerPage)
 	mustRun(t, "commit", "--wiki", dir)
-	doc := useAgent(t, "cat > \"$LOREMD_WIKI/entity/ent-Ledger.md\" <<'EOF'\n"+stated+"EOF")
+	doc := useAgent(t, "cat > \"$LOREMD_WIKI/pages/ent-Ledger.md\" <<'EOF'\n"+stated+"EOF")
 	if out := mustRun(t, "state", claim, "--wiki", dir); read(t, doc) != printed || !strings.Contains(out, "updated ent-Ledger") || exists(lock) {
 		t.Errorf("run mode:\n%s\nthe agent got:\n%s", out, read(t, doc))
 	}
@@ -118,13 +118,13 @@ func TestLintHealthCheck(t *testing.T) {
 	}
 
 	// Problems don't stop the health check, but they still fail the command.
-	write(t, filepath.Join(dir, "entity", "ent-Orphan.md"), "---\nkind: entity\n---\n")
+	write(t, filepath.Join(dir, "pages", "ent-Orphan.md"), "---\nkind: entity\n---\n")
 	out, err := run(t, "lint", "--llm", "--wiki", dir)
 	if err == nil || !strings.Contains(err.Error(), "1 problem") {
 		t.Errorf("want the deterministic problem to fail the command, got %v", err)
 	}
-	inOrder(t, out, "entity/ent-Orphan.md:1: orphan page", "## Contradictions")
-	inOrder(t, read(t, doc), "found 1 problem(s):\n", "- entity/ent-Orphan.md:1: orphan page", "# Instructions: lint\n")
+	inOrder(t, out, "pages/ent-Orphan.md:1: orphan page", "## Contradictions")
+	inOrder(t, read(t, doc), "found 1 problem(s):\n", "- pages/ent-Orphan.md:1: orphan page", "# Instructions: lint\n")
 
 	useAgent(t, "echo please log in; exit 1")
 	if out, err := run(t, "lint", "--llm", "--wiki", dir); err == nil || !strings.Contains(out, "please log in") {

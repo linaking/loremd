@@ -18,7 +18,7 @@ func styledWiki(t *testing.T) string {
 	t.Helper()
 	env(t)
 	dir := newWiki(t, "w")
-	write(t, filepath.Join(dir, "summary", "sum-Evil\x1b[2J.md"), "---\nkind: summary\nsource_kind: command\ntarget: \"echo \\e[2J "+strings.Repeat("x", 200)+"END\"\ninterval: once\n---\n\nSee [[Nowhere]].\n")
+	write(t, filepath.Join(dir, "pages", "sum-Evil\x1b[2J.md"), "---\nkind: summary\nsource_kind: command\ntarget: \"echo \\e[2J "+strings.Repeat("x", 200)+"END\"\ninterval: once\n---\n\nSee [Nowhere](Nowhere.md).\n")
 	return dir
 }
 
@@ -42,7 +42,7 @@ func TestStyledAtATerminal(t *testing.T) {
 	}
 	screen, answer, _ := startCLI(t, "lint", "--wiki", dir, "--llm=false")
 	answer("problem(s)", "")
-	if out := screen(); !strings.Contains(out, "summary/sum-Evil") || !strings.Contains(out, "[[Nowhere]]") || strings.Contains(out, "\x1b[2J") {
+	if out := screen(); !strings.Contains(out, "pages/sum-Evil") || !strings.Contains(out, "broken link to Nowhere") || strings.Contains(out, "\x1b[2J") {
 		t.Errorf("lint: %q", out)
 	}
 	t.Setenv("NO_COLOR", "yes")
@@ -111,7 +111,7 @@ func TestPreviewAndApproval(t *testing.T) {
 func TestCommitMarksChanges(t *testing.T) {
 	env(t)
 	dir := newWiki(t, "w")
-	write(t, filepath.Join(dir, "summary", "sum-A.md"), "---\nkind: summary\nsource_kind: command\ntarget: true\ninterval: once\n---\n")
+	write(t, filepath.Join(dir, "pages", "sum-A.md"), "---\nkind: summary\nsource_kind: command\ntarget: true\ninterval: once\n---\n")
 	if out := ansi.Strip(onTerminal(t, "commit", "--wiki", dir)); !strings.Contains(out, "+ created [[sum-A") && !strings.Contains(out, "+ created sum-A") {
 		t.Errorf("commit: %q", out)
 	}

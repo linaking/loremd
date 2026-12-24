@@ -33,7 +33,7 @@ A **page**'s file name without `.md`: its **page kind**'s **abbreviation**, a hy
 _Avoid_: Slug, ID, title (when the name is meant)
 
 **Parent page** *(new)*:
-The **page** another page sits under in the wiki's hierarchy. The hierarchy never depends on folders.
+The **page** another page sits under in the wiki's hierarchy. The hierarchy never depends on folders: every **page** is in one folder, `pages/`.
 _Avoid_: Folder, category
 
 **Schema**:

@@ -15,13 +15,13 @@ func renameWiki(t *testing.T) string {
 	dir := newWiki(t, "w")
 	up := upstream(t, "payments", map[string]string{"a.md": "a\n", ".gitignore": "*.log\n"})
 	mustRun(t, "add", "git", remote(up), "--wiki", dir, "--every", "4w", "--yes", "--name", "RFC")
-	sum := filepath.Join(dir, "summary", "sum-RFC.md")
+	sum := filepath.Join(dir, "pages", "sum-RFC.md")
 	write(t, sum, strings.Replace(read(t, sum), "ingested: {}", "ingested:\n  a.md: abc", 1)+
-		"\n## Note\n\nSee [[ent-Ledger|Ledger]].\n")
-	write(t, filepath.Join(dir, "entity", "ent-Ledger.md"), `---
+		"\n## Note\n\nSee [Ledger](ent-Ledger.md).\n")
+	write(t, filepath.Join(dir, "pages", "ent-Ledger.md"), `---
 kind: entity
-parent: "[[sum-RFC|RFC]]"
-description: "Posts, per [[sum-RFC|RFC]]"
+parent: sum-RFC
+description: "Posts, per [RFC](sum-RFC.md)"
 ---
 
 # Ledger
@@ -30,17 +30,17 @@ Ledgers post.[^1]
 
 | a |
 |---|
-| [[SUM-rfc#Note\|RFC]] and ![[summary/sum-RFC.md|the old one]] [^1] |
+| [RFC](SUM-rfc.md#Note) and [the old one](./sum-RFC.md) [^1] |
 
-Uncited, see [[sum-RFC]].
+Uncited, see [x](sum-RFC.md).
 
-Code: `+"`[[sum-RFC]]`"+`
+Code: `+"`[x](sum-RFC.md)`"+`
 
 `+"```"+`
-[[sum-RFC]]
+[x](sum-RFC.md)
 `+"```"+`
 
-[^1]: [[sum-RFC|RFC]], raw/sum-rfc/a.md:1
+[^1]: Source: [RFC](sum-RFC.md), raw/sum-rfc/a.md:1
 `)
 	mustRun(t, "lint", "--record-uncited", "--wiki", dir) // commits the pages too
 	write(t, filepath.Join(dir, "raw", "sum-rfc", "b.log"), "b\n")
@@ -54,21 +54,21 @@ func TestRenameASource(t *testing.T) {
 	before := commitCount(t, dir)
 	mustRun(t, "rename", "SUM-rfc", `The "new" RFC`, "--wiki", dir)
 
-	ledger := read(t, filepath.Join(dir, "entity", "ent-Ledger.md"))
+	ledger := read(t, filepath.Join(dir, "pages", "ent-Ledger.md"))
 	name := `sum-The "new" RFC`
 	for _, want := range []string{
-		"[[" + name + `#Note\|The "new" RFC]]`,
-		"![[summary/" + name + ".md|the old one]]",
-		"Uncited, see [[" + name + "]].",
-		"`[[sum-RFC]]`",
-		"```\n[[sum-RFC]]\n```",
-		`[^1]: [[` + name + `|The "new" RFC]], raw/sum-the-new-rfc/a.md:1`,
+		`[The "new" RFC](<` + name + `.md#Note>)`,
+		"[the old one](<./" + name + ".md>)",
+		"Uncited, see [x](<" + name + ".md>).",
+		"`[x](sum-RFC.md)`",
+		"```\n[x](sum-RFC.md)\n```",
+		`[^1]: Source: [The "new" RFC](<` + name + `.md>), raw/sum-the-new-rfc/a.md:1`,
 	} {
 		if !strings.Contains(ledger, want) {
 			t.Errorf("page missing %q:\n%s", want, ledger)
 		}
 	}
-	sum := read(t, filepath.Join(dir, "summary", name+".md"))
+	sum := read(t, filepath.Join(dir, "pages", name+".md"))
 	for _, want := range []string{"raw: raw/sum-the-new-rfc\n", "a.md: abc", "pull_record:", "\n# The \"new\" RFC\n"} {
 		if !strings.Contains(sum, want) {
 			t.Errorf("summary page missing %q:\n%s", want, sum)
@@ -79,7 +79,7 @@ func TestRenameASource(t *testing.T) {
 			t.Errorf("%s didn't move in HEAD", f)
 		}
 	}
-	if !strings.Contains(read(t, filepath.Join(dir, "index.md")), `Posts, per [[`+name) {
+	if !strings.Contains(read(t, filepath.Join(dir, "index.md")), `Posts, per [The "new" RFC](<pages/`+name) {
 		t.Error("index.md kept the old link")
 	}
 	mustRun(t, "lint", "--wiki", dir) // nothing new, so the known claim was re-keyed
@@ -91,7 +91,7 @@ func TestRenameASource(t *testing.T) {
 
 	// Case only: the same raw folder stays.
 	mustRun(t, "rename", name, `the "new" rfc`, "--wiki", dir)
-	if inHead(t, dir, `summary/sum-the "new" rfc.md`) == "" || inHead(t, dir, "summary/"+name+".md") != "" {
+	if inHead(t, dir, `pages/sum-the "new" rfc.md`) == "" || inHead(t, dir, "pages/"+name+".md") != "" {
 		t.Error("a change of case wasn't committed")
 	}
 	mustRun(t, "lint", "--wiki", dir)
@@ -100,7 +100,7 @@ func TestRenameASource(t *testing.T) {
 func TestRefusedOrFailedRenameChangesNothing(t *testing.T) {
 	dir := renameWiki(t)
 	// Another source names a raw folder that doesn't exist yet.
-	write(t, filepath.Join(dir, "summary", "sum-Other.md"), "---\nkind: summary\nraw: raw/sum-later\n---\n")
+	write(t, filepath.Join(dir, "pages", "sum-Other.md"), "---\nkind: summary\nraw: raw/sum-later\n---\n")
 	git(t, dir, "add", "--all")
 	git(t, dir, "commit", "-qm", "other")
 	head := git(t, dir, "rev-parse", "HEAD")

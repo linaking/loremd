@@ -46,7 +46,7 @@ case "$req" in *'"message":"describe"'*) echo '{"protocol":1,"summary":"test"}';
 // backdate makes every followed source due.
 func backdate(t *testing.T, dir, name string) {
 	t.Helper()
-	page := filepath.Join(dir, "summary", "sum-"+name+".md")
+	page := filepath.Join(dir, "pages", "sum-"+name+".md")
 	write(t, page, strings.Replace(read(t, page), "pulled: "+today(), "pulled: 2000-01-01", 1))
 	mustRun(t, "commit", "--wiki", dir)
 }
@@ -82,7 +82,7 @@ esac`)
 
 	backdate(t, dir, "Whole")
 	mustRun(t, "pull", "--due", "--wiki", dir)
-	if got := git(t, dir, "show", "--format=", "--name-only", "HEAD"); strings.Contains(got, "raw/") || !strings.Contains(got, "summary/sum-Whole.md") {
+	if got := git(t, dir, "show", "--format=", "--name-only", "HEAD"); strings.Contains(got, "raw/") || !strings.Contains(got, "pages/sum-Whole.md") {
 		t.Errorf("a due pull of unchanged content changed:\n%s", got)
 	}
 }
@@ -106,7 +106,7 @@ func TestRejectedCandidateIsReportedAndOthersStillPull(t *testing.T) {
 	up := upstream(t, "good", map[string]string{"a.md": "a\n"})
 	mustRun(t, "add", "git", remote(up), "--wiki", dir, "--every", "1w", "--yes")
 	backdate(t, dir, "good")
-	write(t, filepath.Join(dir, "summary", "sum-Bad.md"), "---\nkind: summary\nconnector: future\ntarget: x\ninterval: 1w\nproposed: false\nraw: raw/sum-bad\ningested: {}\n---\n")
+	write(t, filepath.Join(dir, "pages", "sum-Bad.md"), "---\nkind: summary\nconnector: future\ntarget: x\ninterval: 1w\nproposed: false\nraw: raw/sum-bad\ningested: {}\n---\n")
 	mustRun(t, "commit", "--wiki", dir)
 	bin := t.TempDir()
 	write(t, filepath.Join(bin, "loremd-connector-future"), "#!/bin/sh\necho '{\"protocol\":99}'\n")
@@ -197,7 +197,7 @@ func TestAgentLoop(t *testing.T) {
 	}
 	clean(t, dir)
 	before := commitCount(t, dir)
-	page := read(t, filepath.Join(dir, "summary", "sum-payments.md"))
+	page := read(t, filepath.Join(dir, "pages", "sum-payments.md"))
 
 	// Without the agent, nothing is written and it isn't a failure.
 	mustRun(t, "add", "fixture", "other", "--wiki", dir, "--every", "1w", "--yes")
@@ -218,7 +218,7 @@ func TestAgentLoop(t *testing.T) {
 		t.Fatalf("round one: %v\n%s", err, round2)
 	}
 	clean(t, dir)
-	if inHead(t, dir, "raw") != "" || read(t, filepath.Join(dir, "summary", "sum-payments.md")) != page {
+	if inHead(t, dir, "raw") != "" || read(t, filepath.Join(dir, "pages", "sum-payments.md")) != page {
 		t.Error("an unfinished round changed the wiki")
 	}
 	if entries, _ := os.ReadDir(filepath.Join(dir, ".loremd")); len(entries) != 0 {
@@ -235,7 +235,7 @@ func TestAgentLoop(t *testing.T) {
 	if read(t, filepath.Join(dir, "raw", "sum-payments", "payments-1.md")) != docs["payments-1"] {
 		t.Error("content changed on the way")
 	}
-	if p := read(t, filepath.Join(dir, "summary", "sum-payments.md")); !strings.Contains(p, `"version":1`) || !strings.Contains(p, "pulled: "+today()) {
+	if p := read(t, filepath.Join(dir, "pages", "sum-payments.md")); !strings.Contains(p, `"version":1`) || !strings.Contains(p, "pulled: "+today()) {
 		t.Errorf("no new pull record:\n%s", p)
 	}
 	clean(t, dir)

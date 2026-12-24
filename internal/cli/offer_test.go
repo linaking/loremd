@@ -18,7 +18,7 @@ func TestAddOffersTheName(t *testing.T) {
 	answer("Page title", "\x15RFC\r")
 	answer(`Add it as "sum-RFC"`, "y")
 	wait()
-	if !exists(filepath.Join(dir, "summary", "sum-RFC.md")) {
+	if !exists(filepath.Join(dir, "pages", "sum-RFC.md")) {
 		t.Error("not added under the typed name")
 	}
 }
@@ -42,7 +42,7 @@ func TestFileOffersThePageKind(t *testing.T) {
 func TestSourcesRemoveOffersToRemoveALinkedSource(t *testing.T) {
 	env(t)
 	dir := ledgerWiki(t)
-	page := filepath.Join(dir, "summary", "sum-RFC.md")
+	page := filepath.Join(dir, "pages", "sum-RFC.md")
 
 	_, answer, _ := startCLI(t, "sources", "remove", "sum-RFC", "--wiki", dir)
 	answer("Remove it anyway", "\r") // the default is no
@@ -98,8 +98,8 @@ func TestLintOffersItsFlags(t *testing.T) {
 	env(t)
 	barePath(t)
 	dir := newWiki(t, "w")
-	write(t, filepath.Join(dir, "entity", "ent-A.md"), "---\nkind: entity\n---\n\n[[ent-B|B]] is old.\n")
-	write(t, filepath.Join(dir, "entity", "ent-B.md"), "---\nkind: entity\n---\n\n[[ent-A|A]] is new.\n")
+	write(t, filepath.Join(dir, "pages", "ent-A.md"), "---\nkind: entity\n---\n\n[B](ent-B.md) is old.\n")
+	write(t, filepath.Join(dir, "pages", "ent-B.md"), "---\nkind: entity\n---\n\n[A](ent-A.md) is new.\n")
 	uncited := filepath.Join(dir, "uncited.txt")
 
 	// With no agent to run, recording is all there is; "Done" keeps lint's result.

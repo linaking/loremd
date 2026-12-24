@@ -12,7 +12,7 @@ func TestSourcesListsEditsAndRemoves(t *testing.T) {
 	dir := newWiki(t, "w")
 	up := upstream(t, "payments", map[string]string{"a.md": "a\n"})
 	mustRun(t, "add", "git", remote(up), "--wiki", dir, "--every", "4w", "--proposed", "--yes", "--name", "RFC")
-	page := filepath.Join(dir, "summary", "sum-RFC.md")
+	page := filepath.Join(dir, "pages", "sum-RFC.md")
 
 	out := mustRun(t, "sources", "--wiki", dir)
 	for _, want := range []string{"sum-RFC", "git", remote(up), "4w", "proposed", today()} {
@@ -46,11 +46,11 @@ func TestSourcesListsEditsAndRemoves(t *testing.T) {
 	}
 
 	// A page citing it blocks removal, listing where.
-	write(t, filepath.Join(dir, "entity", "ent-Ledger.md"), "---\nkind: entity\nparent: \"[[sum-RFC|RFC]]\"\n---\n\nLedgers post.[^1]\n\n[^1]: [[sum-RFC|RFC]]\n")
+	write(t, filepath.Join(dir, "pages", "ent-Ledger.md"), "---\nkind: entity\nparent: sum-RFC\n---\n\nLedgers post.[^1]\n\n[^1]: Source: [RFC](sum-RFC.md)\n")
 	git(t, dir, "add", "--all")
 	git(t, dir, "commit", "-qm", "cite")
 	out, err := run(t, "sources", "remove", "sum-RFC", "--wiki", dir)
-	if err == nil || !strings.Contains(out, "entity/ent-Ledger.md:3") || !strings.Contains(out, "entity/ent-Ledger.md:8") {
+	if err == nil || !strings.Contains(out, "pages/ent-Ledger.md:3") || !strings.Contains(out, "pages/ent-Ledger.md:8") {
 		t.Fatalf("remove of a cited source: want a failure listing both links, got %v:\n%s", err, out)
 	}
 	if _, err := os.Stat(page); err != nil {
@@ -67,10 +67,10 @@ func TestSourcesListsEditsAndRemoves(t *testing.T) {
 	if commitCount(t, dir) == before || git(t, dir, "status", "--porcelain") != "" {
 		t.Error("remove didn't make one clean commit")
 	}
-	if inHead(t, dir, "raw/sum-rfc") != "" || inHead(t, dir, "summary/sum-RFC.md") != "" {
+	if inHead(t, dir, "raw/sum-rfc") != "" || inHead(t, dir, "pages/sum-RFC.md") != "" {
 		t.Error("removed files are still in HEAD")
 	}
-	if out, err := run(t, "lint", "--wiki", dir); err == nil || !strings.Contains(out, "broken link [[sum-RFC]]") {
+	if out, err := run(t, "lint", "--wiki", dir); err == nil || !strings.Contains(out, "broken link to sum-RFC") {
 		t.Errorf("lint after a forced remove: want broken links, got %v:\n%s", err, out)
 	}
 }

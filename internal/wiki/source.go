@@ -447,13 +447,13 @@ func setFrontmatter(path string, kv []field) error {
 	return os.WriteFile(path, []byte("---\n"+out.String()+"---\n"+body), 0o644)
 }
 
-// bannedNameChars can't be in a page name: they break a filename or a wikilink.
-const bannedNameChars = `/\:[]#^|`
+// bannedNameChars can't be in a page name: they break a filename or a link.
+const bannedNameChars = `/\:[]#^|<>?`
 
-// ValidName checks a page's name or title works as a filename and inside a wikilink.
+// ValidName checks a page's name or title works as a filename and inside a link.
 func ValidName(name string) error {
 	if strings.TrimSpace(name) == "" || strings.HasPrefix(name, ".") || strings.ContainsAny(name, bannedNameChars) {
-		return fmt.Errorf("%q can't be a page name: it must be non-empty, not start with a dot, and not contain / \\ : [ ] # ^ |", name)
+		return fmt.Errorf("%q can't be a page name: it must be non-empty, not start with a dot, and not contain / \\ : [ ] # ^ | < > ?", name)
 	}
 	return nil
 }
@@ -489,7 +489,7 @@ func (w *Wiki) NameTaken(name string) (bool, error) {
 	return err == nil, nil
 }
 
-// AddSource writes s's summary page, titled title, in summary/, with an empty ingest
+// AddSource writes s's summary page, titled title, in pages/, with an empty ingest
 // state and a raw folder named after the page. It doesn't pull.
 func (w *Wiki) AddSource(title string, s *Source) error {
 	if err := ValidName(title); err != nil {
@@ -507,7 +507,7 @@ func (w *Wiki) AddSource(title string, s *Source) error {
 		return err
 	}
 	s.Name, s.PageKind, s.Raw, s.Ingested = name, SummaryPageKind, "raw/"+Slug(name), map[string]string{}
-	s.Path = filepath.Join(w.Root, SummaryPageKind, name+".md")
+	s.Path = filepath.Join(w.Root, PagesDir, name+".md")
 	return writePage(s.Path, s, "# "+title)
 }
 

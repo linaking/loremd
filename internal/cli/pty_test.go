@@ -117,7 +117,7 @@ func TestAddSaysWhyANameWontDo(t *testing.T) {
 	t.Setenv("LOREMD_AGENT", "1") // the source needs an agent, and this test isn't about asking for one
 	installFixture(t)
 	dir := newWiki(t, "w")
-	write(t, filepath.Join(dir, "summary", "sum-taken.md"), "---\nkind: summary\n---\n")
+	write(t, filepath.Join(dir, "pages", "sum-taken.md"), "---\nkind: summary\n---\n")
 
 	const clear = "\x15" // Ctrl+U clears the suggested name
 	screen, answer, wait := startCLI(t, "add", "fixture", "a/b", "--wiki", dir, "--once", "--proposed=false", "--yes")
@@ -128,7 +128,7 @@ func TestAddSaysWhyANameWontDo(t *testing.T) {
 	if strings.Contains(screen(), `"a/b" is taken`) {
 		t.Errorf("an invalid title was reported as taken:\n%q", screen())
 	}
-	if _, err := os.Stat(filepath.Join(dir, "summary", "sum-fresh.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "pages", "sum-fresh.md")); err != nil {
 		t.Errorf("summary page not named fresh: %v; output:\n%q", err, screen())
 	}
 }
@@ -146,8 +146,8 @@ func TestTakenNamePromptsForAnother(t *testing.T) {
 		args        []string
 		taken, page string
 	}{
-		{[]string{"add", "git", remote(up), "--name", "RFC", "--once", "--proposed=false", "--yes"}, "sum-RFC", "summary/sum-fresh.md"},
-		{[]string{"file", id, "--name", "Ledger", "--kind", "entity"}, "ent-Ledger", "entity/ent-fresh.md"},
+		{[]string{"add", "git", remote(up), "--name", "RFC", "--once", "--proposed=false", "--yes"}, "sum-RFC", "pages/sum-fresh.md"},
+		{[]string{"file", id, "--name", "Ledger", "--kind", "entity"}, "ent-Ledger", "pages/ent-fresh.md"},
 	} {
 		_, answer, wait := startCLI(t, append(tc.args, "--wiki", dir)...)
 		answer(`"`+tc.taken+`" is taken`, "\r") // the same name again
@@ -217,7 +217,7 @@ func TestTodoPickerMarksDone(t *testing.T) {
 	_, answer, wait := startCLI(t, "todo", "--wiki", dir)
 	answer("Mark todos done", down+"x\r")
 	wait()
-	if out := mustRun(t, "todo", "--wiki", dir); out != "entity/ent-Ledger.md:7: Pull the docs for settlement\n" {
+	if out := mustRun(t, "todo", "--wiki", dir); out != "pages/ent-Ledger.md:7: Pull the docs for settlement\n" {
 		t.Errorf("todo after the picker:\n%s", out)
 	}
 
@@ -251,7 +251,7 @@ func TestSourcesEditPromptsForTheChange(t *testing.T) {
 	_, answer, wait := startCLI(t, "sources", "edit", "--wiki", dir)
 	answer("no sources yet", "")
 	mustRun(t, "add", "git", remote(up), "--wiki", dir, "--once", "--proposed", "--yes", "--name", "RFC")
-	page := filepath.Join(dir, "summary", "sum-RFC.md")
+	page := filepath.Join(dir, "pages", "sum-RFC.md")
 	check := func(want string) {
 		t.Helper()
 		wait()
@@ -284,14 +284,14 @@ func TestSourcesEditPromptsForTheChange(t *testing.T) {
 func TestRenamePromptsForThePageAndTitle(t *testing.T) {
 	env(t)
 	dir := newWiki(t, "w")
-	write(t, filepath.Join(dir, "entity", "ent-Ledger.md"), "---\nkind: entity\n---\n")
+	write(t, filepath.Join(dir, "pages", "ent-Ledger.md"), "---\nkind: entity\n---\n")
 	git(t, dir, "add", "--all")
 	git(t, dir, "commit", "-qm", "page")
 	_, answer, wait := startCLI(t, "rename", "--wiki", dir)
 	answer("Which page?", "\r")
 	answer("New title", "Books\r")
 	wait()
-	if inHead(t, dir, "entity/ent-Books.md") == "" {
+	if inHead(t, dir, "pages/ent-Books.md") == "" {
 		t.Error("the page wasn't renamed")
 	}
 }
@@ -420,7 +420,7 @@ func TestQueryOffersToFile(t *testing.T) {
 	if i, j := strings.Index(screen(), "They post daily"), strings.Index(screen(), "File this answer"); i < 0 || i > j {
 		t.Errorf("the answer isn't shown before the question:\n%q", screen())
 	}
-	if !strings.Contains(read(t, filepath.Join(dir, "synthesis", "syn-How often.md")), "They post daily") {
+	if !strings.Contains(read(t, filepath.Join(dir, "pages", "syn-How often.md")), "They post daily") {
 		t.Error("not filed")
 	}
 	before := commitCount(t, dir)

@@ -86,7 +86,7 @@ func todoCmd() *cobra.Command {
 			i := strings.LastIndex(args[0], ":")
 			line, err := strconv.Atoi(args[0][i+1:])
 			if i < 0 || err != nil || line < 1 {
-				return fmt.Errorf("want <page>:<line>, like entity/Ledger.md:12, got %q", args[0])
+				return fmt.Errorf("want <page>:<line>, like pages/ent-Ledger.md:12, got %q", args[0])
 			}
 			w, err := resolve(cmd)
 			if err != nil {
