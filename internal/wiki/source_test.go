@@ -71,7 +71,7 @@ func get(t *testing.T, path string) string {
 const rfcPage = `---
 kind: summary
 description: The payments RFC.
-parent: "[[ent-Payments|Payments]]"
+parent: ent-Payments
 connector: fake
 target: rfc-12
 interval: 4w
@@ -100,7 +100,7 @@ var today = time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
 
 func TestPullHandsBackTheRecordAndStoresTheNewOneUnchanged(t *testing.T) {
 	w := testWiki(t)
-	page := filepath.Join(w.Root, "summary", "sum-RFC 12.md")
+	page := filepath.Join(w.Root, "pages", "sum-RFC 12.md")
 	put(t, page, rfcPage)
 	put(t, filepath.Join(w.Root, "raw", "sum-rfc-12", "old.md"), "gone upstream\n")
 	put(t, filepath.Join(w.Root, "raw", "sum-rfc-12", "keep.md"), "kept\n")
@@ -123,7 +123,7 @@ func TestPullHandsBackTheRecordAndStoresTheNewOneUnchanged(t *testing.T) {
 		t.Error("file deleted upstream is still in raw/")
 	}
 	got := get(t, page)
-	for _, want := range []string{`pull_record: '{"v":2,  "x":[1]}'`, "pulled: 2026-12-22", `parent: "[[ent-Payments|Payments]]"`, "\n# RFC 12\n\nBody the agent wrote.\n"} {
+	for _, want := range []string{`pull_record: '{"v":2,  "x":[1]}'`, "pulled: 2026-12-22", `parent: ent-Payments`, "\n# RFC 12\n\nBody the agent wrote.\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("summary page missing %q:\n%s", want, got)
 		}
@@ -135,7 +135,7 @@ func TestPullHandsBackTheRecordAndStoresTheNewOneUnchanged(t *testing.T) {
 
 func TestCompletePullDeletesWhatItDidntReturn(t *testing.T) {
 	w := testWiki(t)
-	put(t, filepath.Join(w.Root, "summary", "sum-RFC 12.md"), rfcPage)
+	put(t, filepath.Join(w.Root, "pages", "sum-RFC 12.md"), rfcPage)
 	put(t, filepath.Join(w.Root, "raw", "sum-rfc-12", "old.md"), "gone\n")
 	f := &fake{files: map[string]string{"new.md": "n\n"}, result: connector.Pull{Complete: true, PullRecord: json.RawMessage(`1`)}}
 	if err := w.Pull(onlySource(t, w), f, today); err != nil {
@@ -148,7 +148,7 @@ func TestCompletePullDeletesWhatItDidntReturn(t *testing.T) {
 
 func TestFailedPullKeepsTheOldRecordAndRawFiles(t *testing.T) {
 	w := testWiki(t)
-	page := filepath.Join(w.Root, "summary", "sum-RFC 12.md")
+	page := filepath.Join(w.Root, "pages", "sum-RFC 12.md")
 	put(t, page, rfcPage)
 	put(t, filepath.Join(w.Root, "raw", "sum-rfc-12", "keep.md"), "kept\n")
 	f := &fake{files: map[string]string{"keep.md": "half-written\n"}, err: errors.New("upstream down")}
@@ -168,9 +168,9 @@ func TestPullRefusesPathsOutsideTheSourcesRawFolder(t *testing.T) {
 		{"raw/sum-rfc-12", "../../schema.md"},
 		{"../w", "x"},
 		{"raw", "x"},
-		{"summary", "x"},
+		{"pages", "x"},
 	} {
-		put(t, filepath.Join(w.Root, "summary", "sum-RFC 12.md"), strings.Replace(rfcPage, "raw: raw/sum-rfc-12", "raw: "+tc.raw, 1))
+		put(t, filepath.Join(w.Root, "pages", "sum-RFC 12.md"), strings.Replace(rfcPage, "raw: raw/sum-rfc-12", "raw: "+tc.raw, 1))
 		f := &fake{result: connector.Pull{Deleted: []string{tc.deleted}, PullRecord: json.RawMessage(`1`)}}
 		if err := w.Pull(onlySource(t, w), f, today); err == nil {
 			t.Errorf("raw %q, deleted %q: pull succeeded", tc.raw, tc.deleted)
@@ -209,7 +209,7 @@ func TestHalfAppliedPullIsUndone(t *testing.T) {
 		t.Skip("root ignores file permissions")
 	}
 	w := testWiki(t)
-	page := filepath.Join(w.Root, "summary", "sum-RFC 12.md")
+	page := filepath.Join(w.Root, "pages", "sum-RFC 12.md")
 	put(t, page, rfcPage)
 	put(t, filepath.Join(w.Root, "raw", "sum-rfc-12", "keep.md"), "kept\n")
 	if _, _, err := w.Commit("add", "sum-RFC 12"); err != nil {
@@ -234,7 +234,7 @@ func TestHalfAppliedPullIsUndone(t *testing.T) {
 
 func TestHalfAppliedPullIsUndoneForIgnoredFiles(t *testing.T) {
 	w := testWiki(t)
-	page := filepath.Join(w.Root, "summary", "sum-RFC 12.md")
+	page := filepath.Join(w.Root, "pages", "sum-RFC 12.md")
 	raw := filepath.Join(w.Root, "raw", "sum-rfc-12")
 	put(t, page, rfcPage)
 	put(t, filepath.Join(raw, ".gitignore"), "*.txt\nbuild/\n")
@@ -272,7 +272,7 @@ func TestHalfAppliedPullIsUndoneForIgnoredFiles(t *testing.T) {
 // A raw folder name can arrive from a teammate's push, so git must not read it as a pattern.
 func TestARawFolderNameIsNotAPattern(t *testing.T) {
 	w := testWiki(t)
-	page := filepath.Join(w.Root, "summary", "sum-RFC 12.md")
+	page := filepath.Join(w.Root, "pages", "sum-RFC 12.md")
 	other := filepath.Join(w.Root, "raw", "other", "a.md")
 	put(t, page, strings.Replace(rfcPage, "raw: raw/sum-rfc-12", `raw: "raw/*"`, 1))
 	put(t, other, "a\n")
@@ -295,7 +295,7 @@ func TestCommitReportsAGitFailureAndUndoesItsLogEntry(t *testing.T) {
 	if err := os.Chmod(hook, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	put(t, filepath.Join(w.Root, "entity", "ent-A.md"), "---\nkind: entity\n---\n")
+	put(t, filepath.Join(w.Root, "pages", "ent-A.md"), "---\nkind: entity\n---\n")
 	if _, committed, err := w.Commit("edit", "hand edits"); err == nil || committed {
 		t.Errorf("a refused git commit gave committed %v, error %v", committed, err)
 	}
@@ -306,7 +306,7 @@ func TestCommitReportsAGitFailureAndUndoesItsLogEntry(t *testing.T) {
 
 func TestHalfAppliedPullIsUndoneWhenFoldersAndFilesSwap(t *testing.T) {
 	w := testWiki(t)
-	page := filepath.Join(w.Root, "summary", "sum-RFC 12.md")
+	page := filepath.Join(w.Root, "pages", "sum-RFC 12.md")
 	raw := filepath.Join(w.Root, "raw", "sum-rfc-12")
 	put(t, page, rfcPage)
 	put(t, filepath.Join(raw, "folder", "a.md"), "a\n")

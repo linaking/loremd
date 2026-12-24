@@ -21,7 +21,7 @@ If you can't tell what the claim is about, change nothing, run `loremd commit --
 
 ## Citation
 
-- End the paragraph, list item or table row with a footnote, and define it on the same page with the citation given above, copied exactly: `[^1]: Stated by Ada Lovelace <ada@example.com>, 2026-12-18`.
+- End the paragraph, list item or table row with a footnote, and define it on the same page, with a blank line between definitions, with the citation given above, copied exactly: `[^1]: Stated by Ada Lovelace <ada@example.com>, 2026-12-18`.
 - This holds inside a list or table too, even one whose items carry no footnotes: a footnote above them covers them, and it cites something else.
 - Add ` (uncertain)` at the end when the user hedges, with words such as "I think", "probably", "as far as I remember" or "not sure": `[^2]: Stated by Ada Lovelace <ada@example.com>, 2026-12-18 (uncertain)`. Leave the hedge out of the claim itself. When only one of several claims is hedged, mark only that one.
 - Never add a hedge the user didn't make.
@@ -36,7 +36,8 @@ A stated claim outranks a written source, and a newer stated claim outranks an o
 
 ## Pages
 
+- Every page is a file directly in `pages/`, whatever its kind.
 - Names are unique across the wiki, ignoring case.
 - A new page's file name is its page kind's abbreviation, a hyphen and its title, such as `ent-Payments.md`. Its heading is the title alone: `# Payments`.
-- Link to the file name and show the title: `[[ent-Payments|Payments]]`, in a `parent` too.
+- Link to the file name and show the title: `[Payments](ent-Payments.md)`, or `[Payments API](<ent-Payments API.md>)` when the name has spaces. A `parent` is the bare page name: `parent: ent-Payments`.
 - A new page needs a `description`, and a `parent` or a link from another page.

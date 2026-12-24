@@ -107,12 +107,25 @@ func (w *Wiki) title(name string) string {
 	return name
 }
 
-// Link is a wikilink to the page named name that shows its title.
+// PagesDir is the one folder every page is in.
+const PagesDir = "pages"
+
+// Link is a Markdown link, from one page to the page named name, that shows its title.
 func (w *Wiki) Link(name string) string {
-	if title := w.title(name); title != name {
-		return "[[" + name + "|" + title + "]]"
+	return "[" + w.title(name) + "](" + destination(name+".md") + ")"
+}
+
+// rootLink is Link for index.md and log.md, which sit above the pages.
+func (w *Wiki) rootLink(name string) string {
+	return "[" + w.title(name) + "](" + destination(PagesDir+"/"+name+".md") + ")"
+}
+
+// destination writes a path as a link destination, which needs <> around spaces.
+func destination(path string) string {
+	if strings.ContainsAny(path, " ()") {
+		return "<" + path + ">"
 	}
-	return "[[" + name + "]]"
+	return path
 }
 
 // Init starts a wiki in dir, committing whatever dir already holds along with
@@ -264,10 +277,10 @@ const defaultSchema = `# Schema
 
 Rules for writing this wiki's pages. Edit them to suit the domain.
 
-- Every page starts with YAML frontmatter holding its ` + "`kind`" + `, a one-line ` + "`description`" + `, and optionally its ` + "`parent`" + ` as a wikilink, for example ` + "`parent: \"[[ent-Payments|Payments]]\"`" + `.
+- Every page starts with YAML frontmatter holding its ` + "`kind`" + `, a one-line ` + "`description`" + `, and optionally its ` + "`parent`" + `, the parent page's name, for example ` + "`parent: ent-Payments`" + `.
 - A page's name is its file name: its page kind's abbreviation, a hyphen and its title, for example ` + "`ent-Payments.md`" + `. Names are unique across the wiki, ignoring case.
 - The heading at the top of a page is its title alone: ` + "`# Payments`" + `.
-- Links point to the page's name and show its title: ` + "`[[ent-Payments|Payments]]`" + `. Inside a table, escape the pipe: ` + "`[[ent-Payments\\|Payments]]`" + `.
-- Every claim ends with a footnote citing a summary page or a stated claim. A footnote on a paragraph also covers the list or table directly below it. A summary page needs none.
-- New pages go in a folder named after their kind.
+- A link is a Markdown link to the page's file name that shows its title: ` + "`[Payments](ent-Payments.md)`" + `, or ` + "`[Payments API](<ent-Payments API.md>)`" + ` when the name has spaces.
+- Every claim ends with a footnote citing a summary page, as ` + "`[^1]: Source: [RFC 12](<sum-RFC 12.md>), raw/sum-rfc-12/rfc-12.md:90`" + `, or a stated claim. Leave a blank line between footnote definitions. A footnote on a paragraph also covers the list or table directly below it. A summary page needs none.
+- Every page is a file directly in ` + "`pages/`" + `, whatever its kind.
 `

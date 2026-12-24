@@ -21,7 +21,7 @@ A summary page reports what its source says, so a source that is out of date isn
 ## The report
 
 - Print one section each for `## Contradictions`, `## Stale claims` and `## Missing cross-references`. Write "None found." in a section with no findings.
-- Give each finding as one list item: the file and line of every claim involved, such as `entity/ent-Ledger.md:12`, what is wrong, and the fix you suggest.
+- Give each finding as one list item: the file and line of every claim involved, such as `pages/ent-Ledger.md:12`, what is wrong, and the fix you suggest.
 - Put the findings that would mislead a reader most first. Don't comment on style or wording.
 - If you ran `loremd lint --llm --print` yourself, start by giving the user the problems listed above. Otherwise leave them out, because the user has already seen them.
 
@@ -29,5 +29,5 @@ A summary page reports what its source says, so a source that is out of date isn
 
 Only when the user asks for it after reading the report:
 
-1. Edit the pages. A link points to the page's file name and shows its title: `[[ent-Payments|Payments]]`. Keep every claim's citation, and never write a claim that no source supports. Editing a claim listed in `uncited.txt` makes it need a citation. Record a contradiction the order above doesn't settle as a todo in a `## Conflicts` section of the page: `- [ ] Conflict: [[sum-RFC 12|RFC 12]] says X; [[ent-Payments architecture|Payments architecture]] says Y`.
+1. Edit the pages. A link points to the page's file name and shows its title: `[Payments](ent-Payments.md)`, with `<>` around a name with spaces. Keep every claim's citation, and never write a claim that no source supports. Editing a claim listed in `uncited.txt` makes it need a citation. Record a contradiction the order above doesn't settle as a todo in a `## Conflicts` section of the page: `- [ ] Conflict: [RFC 12](<sum-RFC 12.md>) says X; [Payments architecture](<ent-Payments architecture.md>) says Y`.
 2. Run `loremd commit --wiki {{wiki}}`. If it reports problems, fix them and run it again.

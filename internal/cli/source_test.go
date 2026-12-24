@@ -65,7 +65,7 @@ func TestAddPreviewsThenAddsAGitSource(t *testing.T) {
 	}
 
 	mustRun(t, "add", "git", target, "--wiki", dir, "--every", "4w", "--yes")
-	page := read(t, filepath.Join(dir, "summary", "sum-payments docs.md"))
+	page := read(t, filepath.Join(dir, "pages", "sum-payments docs.md"))
 	for _, want := range []string{"kind: summary\n", "connector: git\n", "target: " + target + "\n", "interval: 4w\n", "proposed: false\n", "raw: raw/sum-payments-docs\n", "pulled: " + today() + "\n", "pull_record: '{\"tree\":", "ingested: {}\n"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("summary page missing %q:\n%s", want, page)
@@ -81,13 +81,13 @@ func TestAddPreviewsThenAddsAGitSource(t *testing.T) {
 		t.Errorf("want one add commit and a clean tree, got %s commits", commitCount(t, dir))
 	}
 	log := read(t, filepath.Join(dir, "log.md"))
-	if !strings.Contains(log, "] add | sum-payments docs\n") || !strings.Contains(log, "- created [[sum-payments docs|payments docs]]\n") {
+	if !strings.Contains(log, "] add | sum-payments docs\n") || !strings.Contains(log, "- created [payments docs](<pages/sum-payments docs.md>)\n") {
 		t.Errorf("log.md:\n%s", log)
 	}
 
 	// A one-off, proposed source of a single file.
 	mustRun(t, "add", "git", remote(up)+"//README.md", "--wiki", dir, "--once", "--proposed", "--yes", "--name", "Readme")
-	page = read(t, filepath.Join(dir, "summary", "sum-Readme.md"))
+	page = read(t, filepath.Join(dir, "pages", "sum-Readme.md"))
 	if !strings.HasSuffix(page, "---\n\n# Readme\n") {
 		t.Errorf("the heading isn't the title alone:\n%s", page)
 	}
@@ -104,7 +104,7 @@ func TestAddFailsOnATakenNameWithoutATerminal(t *testing.T) {
 	installFixture(t)
 	dir := newWiki(t, "w")
 	up := upstream(t, "payments", map[string]string{"a.md": "a\n"})
-	write(t, filepath.Join(dir, "entity", "ent-payments.md"), "---\nkind: entity\nparent: \"[[sum-payments|payments]]\"\n---\n")
+	write(t, filepath.Join(dir, "pages", "ent-payments.md"), "---\nkind: entity\nparent: sum-payments\n---\n")
 
 	// Another page kind's page can have the same title.
 	mustRun(t, "add", "git", remote(up), "--wiki", dir, "--once", "--yes")
@@ -126,7 +126,7 @@ func TestAddFailsOnATakenNameWithoutATerminal(t *testing.T) {
 	// Banned characters are still replaced, but a conflict after that fails too.
 	title, valid := "spec-7: Stable keys for region/zone/rack", "spec-7 Stable keys for region zone rack"
 	mustRun(t, "add", "fixture", title, "--wiki", dir, "--once", "--yes")
-	if page := read(t, filepath.Join(dir, "summary", "sum-"+valid+".md")); !strings.Contains(page, "\n# "+valid+"\n") {
+	if page := read(t, filepath.Join(dir, "pages", "sum-"+valid+".md")); !strings.Contains(page, "\n# "+valid+"\n") {
 		t.Errorf("summary page:\n%s", page)
 	}
 	before = commitCount(t, dir)
@@ -198,7 +198,7 @@ func TestPullTakesWhatsDueAndReportsFailuresByName(t *testing.T) {
 	change(t, other, map[string]string{"a.md": "a2\n"})
 
 	summary := func(name, target, interval, extra string) {
-		write(t, filepath.Join(dir, "summary", "sum-"+name+".md"), "---\nkind: summary\nconnector: git\ntarget: "+target+"\ninterval: "+interval+"\nproposed: false\nraw: raw/sum-"+strings.ToLower(name)+"\n"+extra+"ingested: {}\n---\n")
+		write(t, filepath.Join(dir, "pages", "sum-"+name+".md"), "---\nkind: summary\nconnector: git\ntarget: "+target+"\ninterval: "+interval+"\nproposed: false\nraw: raw/sum-"+strings.ToLower(name)+"\n"+extra+"ingested: {}\n---\n")
 	}
 	summary("Never", remote(other), "once", "")
 	summary("Stale", remote(other), "1w", "pulled: 2000-01-01\n")
@@ -220,7 +220,7 @@ func TestPullTakesWhatsDueAndReportsFailuresByName(t *testing.T) {
 			t.Errorf("source %s pulled before it was due", name)
 		}
 	}
-	if b := read(t, filepath.Join(dir, "summary", "sum-Broken.md")); !strings.Contains(b, `pull_record: '{"tree":"old"}'`) || !strings.Contains(b, "pulled: 2000-01-01") {
+	if b := read(t, filepath.Join(dir, "pages", "sum-Broken.md")); !strings.Contains(b, `pull_record: '{"tree":"old"}'`) || !strings.Contains(b, "pulled: 2000-01-01") {
 		t.Errorf("failed source lost its pull record:\n%s", b)
 	}
 	if commitCount(t, dir) == before || git(t, dir, "status", "--porcelain") != "" {
@@ -269,10 +269,10 @@ func TestIgnoredRawFilesAreCommitted(t *testing.T) {
 			if got, want := inHead(t, dir, "raw"), "raw/sum-p/.gitignore\nraw/sum-p/gone.txt\nraw/sum-p/kept.txt\nraw/sum-p/m.md\n"; got != want {
 				t.Errorf("after add, committed:\n%swant:\n%s", got, want)
 			}
-			if inHead(t, dir, "summary") != "summary/sum-p.md\n" {
+			if inHead(t, dir, "pages") != "pages/sum-p.md\n" {
 				t.Error("summary page not committed")
 			}
-			if log := read(t, filepath.Join(dir, "log.md")); !strings.Contains(log, "- created [[sum-p|p]]\n") {
+			if log := read(t, filepath.Join(dir, "log.md")); !strings.Contains(log, "- created [p](pages/sum-p.md)\n") {
 				t.Errorf("log.md:\n%s", log)
 			}
 
@@ -300,7 +300,7 @@ func TestSourceWithNothingToPullIsAdded(t *testing.T) {
 	dir := newWiki(t, "w")
 	up := upstream(t, "p", map[string]string{"logo.png": "\x89PNG\x00\xff\xfe"})
 	mustRun(t, "add", "git", remote(up), "--wiki", dir, "--once", "--yes")
-	if inHead(t, dir, "summary") != "summary/sum-p.md\n" {
+	if inHead(t, dir, "pages") != "pages/sum-p.md\n" {
 		t.Error("summary page not committed")
 	}
 }

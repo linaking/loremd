@@ -70,7 +70,7 @@ One deliberate difference: Karpathy keeps the schema in an agent instruction fil
 9. **Keep todos.** A user records follow-ups for the wiki, such as "pull the docs for X", on whatever page they relate to. They can list open todos across the whole wiki and mark them done. Todos aren't a special kind of page.
 10. **Set the schema** for a wiki: its page kinds, and its rules in plain language. For example: "cite a ticket key for any claim about an internal system", or "a glossary source becomes one page". The schema belongs to each wiki and applies to every action on it, wherever it runs.
 11. **Lint** the wiki. Checks that need no LLM run deterministically: uncited claims, proposed claims written as existing, orphan pages, broken links and missing parents. An LLM health check finds contradictions, stale claims and missing cross-references.
-12. **Read and reorganize** the wiki as plain files in Obsidian or any editor. `index.md` lists every page with a one-line summary, grouped by kind. Moving pages or changing where they sit in the hierarchy never breaks links.
+12. **Read and reorganize** the wiki as plain files in Obsidian or any editor. `index.md` lists every page with a one-line summary, grouped by kind. Every page is in `pages/`, so changing where one sits in the hierarchy never moves a file or breaks a link.
 
 ## Product principles
 
@@ -91,7 +91,7 @@ One deliberate difference: Karpathy keeps the schema in an agent instruction fil
    - loremd builds in only the kind its promises depend on: the summary page, which citations point to.
 6. **Plain files, any editor.**
    - A wiki is a git repo of markdown (raw sources, pages and schema) plus a command-line tool. It has no database, and nothing about the wiki lives outside the repo. Only per-machine settings live outside it: wiki names, the agent command and source approvals.
-   - Pages render correctly in Obsidian, which gives the best reading experience, but nothing requires Obsidian or any other editor.
+   - Links and citations are standard Markdown, so pages render on GitHub and in Markdown previews. Obsidian gives the best reading experience, but nothing requires Obsidian or any other editor.
    - The wiki outlives the tool.
 7. **Generic core, custom connectors.**
    - A custom **connector** defines its own kind of source and how it is fetched, with or without an LLM. Its sources are followed like built-in ones.

@@ -5,13 +5,14 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 )
 
-// quoted makes setFrontmatter quote a string as YAML needs, which a wikilink does.
+// quoted makes setFrontmatter quote a string as YAML needs, which a value starting with a link needs.
 type quoted string
 
 // PageNames lists every page's name.
@@ -136,10 +137,11 @@ func (w *Wiki) Rename(old, title string) (_, _ string, err error) {
 		}
 		renamed := r.body(lines, start, p.path == pg.path)
 		parent, _ := p.Parent.(string)
-		for _, f := range [][2]string{{"parent", parent}, {"description", p.Description}} {
-			if n := r.links(f[1]); n != f[1] {
-				front[p.path] = append(front[p.path], field{f[0], quoted(n)})
-			}
+		if strings.EqualFold(strings.TrimSpace(parent), old) {
+			front[p.path] = append(front[p.path], field{"parent", name})
+		}
+		if d := r.links(p.Description); d != p.Description {
+			front[p.path] = append(front[p.path], field{"description", quoted(d)})
 		}
 		if out := strings.Join(renamed, "\n"); out != string(b) || front[p.path] != nil {
 			before[p.path], after[p.path] = b, out
@@ -298,30 +300,25 @@ func (r renaming) body(lines []string, start int, own bool) []string {
 	return out
 }
 
-// links renames the wikilinks in s that name the old page. Text that shows the
+// links renames the links in s that name the old page. Text that shows the
 // old title shows the new one; other wording is kept.
 func (r renaming) links(s string) string {
-	return replaceOutsideCode(s, wikilinkRE, func(link string) string {
-		m := wikilinkRE.FindStringSubmatch(link)
-		target := linkTarget(m[2])
-		ext := filepath.Ext(target)
-		if !strings.EqualFold(target, r.old) || m[1] == "!" && ext != "" && ext != ".md" {
+	return replaceOutsideCode(s, mdLinkRE, func(link string) string {
+		m := mdLinkRE.FindStringSubmatch(link)
+		if m[1] == "!" || !strings.EqualFold(linkTarget(m[3]), r.old) {
 			return link
 		}
-		dest, text, piped := strings.Cut(m[2], "|")
-		dest, anchor, anchored := strings.Cut(dest, "#")
-		i := strings.LastIndex(dest, target)
-		dest = dest[:i] + r.name + dest[i+len(target):]
+		file, anchor, anchored := strings.Cut(strings.Trim(m[3], "<>"), "#")
+		dir, _ := path.Split(file)
+		dest := dir + r.name + ".md"
 		if anchored {
 			dest += "#" + anchor
 		}
-		if piped {
-			if text == r.oldTitle {
-				text = r.title
-			}
-			dest += "|" + text
+		text := m[2]
+		if text == r.oldTitle {
+			text = r.title
 		}
-		return m[1] + "[[" + dest + "]]"
+		return "[" + text + "](" + destination(dest) + m[4] + ")"
 	})
 }
 

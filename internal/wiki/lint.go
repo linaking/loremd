@@ -33,14 +33,16 @@ var (
 	footDefRE    = regexp.MustCompile(`^ {0,3}\[\^([^\]\s]+)\]:\s*(.*)$`)
 	headingRE    = regexp.MustCompile(`^ {0,3}(#{1,6})(?:\s+(.*?))?\s*#*\s*$`)
 	listItemRE   = regexp.MustCompile(`^\s*(?:[-*+]|\d+[.)])\s+(.*)$`)
-	todoRE       = regexp.MustCompile(`^\[[ xX]\]`)
+	todoRE       = regexp.MustCompile(`^\[[ xX]\](\s|$)`)
 	tableDelimRE = regexp.MustCompile(`^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$`)
 	codeSpanRE   = regexp.MustCompile("`+[^`]*`+")
 	imageRE      = regexp.MustCompile(`!\[[^\]]*\]\([^)]*\)`)
-	parentRE     = regexp.MustCompile(`^\[\[([^\]]+)\]\]$`)
-	qualifier    = `(?:\s+\((?:inferred|ambiguous|uncertain)\))?$`
-	// [[sum-RFC 12|RFC 12]], optionally with the raw file and line: [[sum-RFC 12|RFC 12]], raw/sum-rfc-12/rfc-12.md:90
-	sourceCiteRE = regexp.MustCompile(`^\[\[([^\]]+)\]\](?:,\s*(raw/.+):([1-9][0-9]*))?` + qualifier)
+	// A Markdown link or image: 1 is "!", 2 the text, 3 the destination, 4 a quoted title.
+	mdLinkRE  = regexp.MustCompile(`(!?)\[((?:[^\[\]\n]|\[[^\[\]\n]*\])*)\]\((<[^<>\n]*>|(?:[^()\n]|\([^()\n]*\))*?)(\s+"[^"\n]*")?\)`)
+	qualifier = `(?:\s+\((?:inferred|ambiguous|uncertain)\))?$`
+	// Source: [RFC 12](<sum-RFC 12.md>), optionally with the raw file and line: , raw/sum-rfc-12/rfc-12.md:90
+	// The word comes first: "[^1]: [a](b)" without a space reads as a link reference definition.
+	sourceCiteRE = regexp.MustCompile(`^Source: \[[^\[\]]*\]\((<[^<>]+>|[^\s<>]+)\)(?:,\s*(raw/.+):([1-9][0-9]*))?` + qualifier)
 	// Stated by Ada Lovelace <ada@example.com>, 2026-12-18
 	statedCiteRE = regexp.MustCompile(`^Stated by [^<>]*\S <[^<>\s@]+@[^<>\s@]+>, ([0-9]{4}-[0-9]{2}-[0-9]{2})` + qualifier)
 )
@@ -64,6 +66,7 @@ type footDef struct {
 type link struct {
 	line   int
 	target string // the page name, as written
+	msg    string // what's wrong with how it's written, or ""
 }
 
 // parsed is a page's body as lint reads it.
@@ -71,23 +74,45 @@ type parsed struct {
 	blocks []block
 	defs   map[string]footDef
 	links  []link
+	// crowded are the lines of footnote definitions with no blank line above.
+	crowded []int
 }
 
-// linkTarget is the page a wikilink names: folders, headings, block refs,
-// aliases and a .md suffix are dropped. It's "" for a link within the page.
-func linkTarget(s string) string {
-	s, _, _ = strings.Cut(s, "|")
-	s, _, _ = strings.Cut(s, "#")
-	s = strings.TrimSpace(strings.TrimSuffix(s, `\`)) // [[A\|b]] escapes the pipe inside a table
-	s = path.Base(strings.ReplaceAll(s, `\`, "/"))
-	if s == "." || s == "/" {
+// linkTarget is the page a link destination names, or "" for a link to
+// anything else: a URL, a heading of the same page, or a file outside pages/.
+func linkTarget(dest string) string {
+	d, _, _ := strings.Cut(strings.Trim(dest, "<>"), "#")
+	if d == "" || strings.Contains(d, ":") { // no page name holds a colon
 		return ""
 	}
-	return strings.TrimSuffix(s, ".md")
+	d = path.Clean(d)
+	if ext := path.Ext(d); strings.HasPrefix(d, "../") || ext != "" && ext != ".md" {
+		return ""
+	}
+	return strings.TrimSuffix(d, ".md")
+}
+
+// pageLinks are the links to pages in a line, code spans left out.
+func pageLinks(line string) []link {
+	var links []link
+	for _, m := range mdLinkRE.FindAllStringSubmatch(codeSpanRE.ReplaceAllString(line, ""), -1) {
+		l := link{target: linkTarget(m[3])}
+		if m[1] == "!" || l.target == "" {
+			continue
+		}
+		switch file, _, _ := strings.Cut(strings.Trim(m[3], "<>"), "#"); {
+		case !strings.HasSuffix(file, ".md"):
+			l.msg = fmt.Sprintf("link to %q needs the file name, ending in .md", file)
+		case strings.Contains(m[3], " ") && !strings.HasPrefix(m[3], "<"):
+			l.msg = fmt.Sprintf("link to %q has spaces, so write it as (<%s>)", file, file)
+		}
+		links = append(links, l)
+	}
+	return links
 }
 
 // parse reads a page's lines from bodyStart (0-based) on. It knows fenced code,
-// headings, paragraphs, list items, tables, footnotes and wikilinks.
+// headings, paragraphs, list items, tables, footnotes and links.
 // shortcut: no indented code blocks, HTML blocks or setext headings; add them if wikis use them.
 func parse(lines []string, bodyStart int) parsed {
 	p := parsed{defs: map[string]footDef{}}
@@ -132,14 +157,12 @@ func parse(lines []string, bodyStart int) parsed {
 			fence, def, inTable = trimmed[:3], "", false
 			continue
 		}
-		for _, m := range wikilinkRE.FindAllStringSubmatch(codeSpanRE.ReplaceAllString(line, ""), -1) {
-			// An embed of a non-page file, like ![[diagram.png]], isn't a link to a page.
-			if ext := path.Ext(linkTarget(m[2])); m[1] == "!" && ext != "" && ext != ".md" {
-				continue
-			}
-			if t := linkTarget(m[2]); t != "" {
-				p.links = append(p.links, link{n, t})
-			}
+		for _, l := range pageLinks(line) {
+			l.line = n
+			p.links = append(p.links, l)
+		}
+		for _, m := range wikilinkRE.FindAllString(codeSpanRE.ReplaceAllString(line, ""), -1) {
+			p.links = append(p.links, link{line: n, msg: m + " is a wikilink: write a Markdown link, like [Title](file.md)"})
 		}
 		switch {
 		case trimmed == "":
@@ -159,6 +182,9 @@ func parse(lines []string, bodyStart int) parsed {
 			}
 			def, inTable = "", false
 		case footDefRE.MatchString(line):
+			if def != "" {
+				p.crowded = append(p.crowded, n)
+			}
 			flush()
 			cut()
 			m := footDefRE.FindStringSubmatch(line)
@@ -209,8 +235,14 @@ func parse(lines []string, bodyStart int) parsed {
 // says reports whether a block says anything beyond links and footnote marks,
 // so a list of links, a rule or a lone image isn't taken for a claim.
 func says(text string) bool {
-	text = footRefRE.ReplaceAllString(wikilinkRE.ReplaceAllString(text, ""), "")
-	text = imageRE.ReplaceAllString(text, "")
+	text = imageRE.ReplaceAllString(wikilinkRE.ReplaceAllString(text, ""), "")
+	text = mdLinkRE.ReplaceAllStringFunc(text, func(l string) string {
+		if linkTarget(mdLinkRE.FindStringSubmatch(l)[3]) != "" {
+			return ""
+		}
+		return l
+	})
+	text = footRefRE.ReplaceAllString(text, "")
 	return strings.IndexFunc(text, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) >= 0
 }
 
@@ -292,28 +324,38 @@ func (w *Wiki) Lint() (problems, known []Problem, err error) {
 			}
 		}
 
+		if path.Dir(rel) != PagesDir {
+			report(1, "a page must be a file directly in %s/", PagesDir)
+		}
+
 		if pg.Parent != nil {
 			line := 1 + slices.IndexFunc(lines[:bodyStart], func(l string) bool { return strings.HasPrefix(l, "parent:") })
 			s, _ := pg.Parent.(string)
-			m := parentRE.FindStringSubmatch(strings.TrimSpace(s))
+			s = strings.TrimSpace(s)
 			switch {
-			case m == nil:
-				report(line, `parent must be a quoted wikilink, like parent: "[[ent-Payments|Payments]]"`)
-			case find(linkTarget(m[1])) == nil:
-				report(line, "missing parent [[%s]]: no page has that name", linkTarget(m[1]))
+			case s == "" || strings.Contains(s, "["):
+				report(line, "parent must be the parent page's name, like parent: ent-Payments")
+			case find(s) == nil:
+				report(line, "missing parent %s: no page has that name", s)
 			default:
 				linked[strings.ToLower(pg.Name)] = true // a child sits in the hierarchy
-				linked[strings.ToLower(linkTarget(m[1]))] = true
+				linked[strings.ToLower(s)] = true
 			}
 		}
 
 		doc := parse(lines, bodyStart)
 		for _, l := range doc.links {
-			if find(l.target) == nil {
-				report(l.line, "broken link [[%s]]: no page has that name", l.target)
+			if l.msg != "" {
+				report(l.line, "%s", l.msg)
+			} else if find(l.target) == nil {
+				report(l.line, "broken link to %s: no page has that name", l.target)
 			} else if !strings.EqualFold(l.target, pg.Name) {
 				linked[strings.ToLower(l.target)] = true
 			}
+		}
+
+		for _, line := range doc.crowded {
+			report(line, "footnote definitions need a blank line between them")
 		}
 
 		// cites is the summary page a footnote cites, or nil for a stated claim or a bad footnote.
@@ -322,7 +364,7 @@ func (w *Wiki) Lint() (problems, known []Problem, err error) {
 			if m := sourceCiteRE.FindStringSubmatch(d.text); m != nil {
 				target := find(linkTarget(m[1]))
 				if target != nil && target.PageKind != SummaryPageKind {
-					report(d.line, "footnote [^%s] cites [[%s]], which isn't a summary page", id, linkTarget(m[1]))
+					report(d.line, "footnote [^%s] cites %s, which isn't a summary page", id, linkTarget(m[1]))
 				}
 				if target != nil && target.PageKind == SummaryPageKind {
 					cites[id] = target
@@ -344,7 +386,7 @@ func (w *Wiki) Lint() (problems, known []Problem, err error) {
 				}
 				continue
 			}
-			report(d.line, `footnote [^%s] isn't a citation: want "[[sum-Title|Title]]" with an optional ", raw/<file>:<line>", or "Stated by Name <email>, YYYY-MM-DD", then an optional (inferred), (ambiguous) or (uncertain)`, id)
+			report(d.line, `footnote [^%s] isn't a citation: want "Source: [Title](sum-Title.md)" with an optional ", raw/<file>:<line>", or "Stated by Name <email>, YYYY-MM-DD", then an optional (inferred), (ambiguous) or (uncertain)`, id)
 		}
 
 		covered := make([]bool, len(doc.blocks))
@@ -369,7 +411,7 @@ func (w *Wiki) Lint() (problems, known []Problem, err error) {
 				if _, ok := doc.defs[r[1]]; !ok {
 					report(bl.line, "footnote [^%s] has no definition", r[1])
 				} else if src := cites[r[1]]; src != nil && src.Proposed && !bl.proposed && src.path != pg.path { // a proposed source's own summary page may describe it
-					report(bl.line, "claim cites proposed source [[%s]] outside the page's ## Proposed section", src.Name)
+					report(bl.line, "claim cites proposed source %s outside the page's ## Proposed section", src.Name)
 				}
 			}
 		}
@@ -378,7 +420,7 @@ func (w *Wiki) Lint() (problems, known []Problem, err error) {
 	for _, pg := range pages {
 		if pg.PageKind != SummaryPageKind && !linked[strings.ToLower(pg.Name)] {
 			rel, _ := filepath.Rel(w.Root, pg.path)
-			problems = append(problems, Problem{Path: filepath.ToSlash(rel), Line: 1, Msg: fmt.Sprintf("orphan page: no other page links to [[%s]] and it has no parent", pg.Name)})
+			problems = append(problems, Problem{Path: filepath.ToSlash(rel), Line: 1, Msg: fmt.Sprintf("orphan page: no other page links to %s and it has no parent", pg.Name)})
 		}
 	}
 
@@ -397,7 +439,7 @@ func (w *Wiki) Lint() (problems, known []Problem, err error) {
 }
 
 // LinksTo finds where other pages link to the page named name, ignoring case:
-// wikilinks in the body, footnotes included, and parent fields.
+// links in the body, footnotes included, and parent fields.
 func (w *Wiki) LinksTo(name string) ([]Problem, error) {
 	pages, err := w.pages()
 	if err != nil {
@@ -417,10 +459,10 @@ func (w *Wiki) LinksTo(name string) ([]Problem, error) {
 			return nil, err
 		}
 		at := func(line int) {
-			found = append(found, Problem{Path: filepath.ToSlash(rel), Line: line, Msg: fmt.Sprintf("links to [[%s]]", name)})
+			found = append(found, Problem{Path: filepath.ToSlash(rel), Line: line, Msg: "links to " + name})
 		}
 		if s, ok := pg.Parent.(string); ok {
-			if m := parentRE.FindStringSubmatch(strings.TrimSpace(s)); m != nil && strings.EqualFold(linkTarget(m[1]), name) {
+			if strings.EqualFold(strings.TrimSpace(s), name) {
 				at(1 + slices.IndexFunc(lines[:bodyStart], func(l string) bool { return strings.HasPrefix(l, "parent:") }))
 			}
 		}

@@ -124,7 +124,7 @@ func (w *Wiki) PagesCited(text string) ([]string, error) {
 	return append(cited, summaries...), nil
 }
 
-// FileAnswer writes a as a page of kind titled title, in the folder <kind>. Its parent is the first page the
+// FileAnswer writes a as a page of kind titled title, in pages/. Its parent is the first page the
 // answer cites, so it's never an orphan. The caller holds the lock and commits.
 func (w *Wiki) FileAnswer(a *Answer, title, kind, description string) error {
 	if err := ValidName(title); err != nil {
@@ -149,8 +149,8 @@ func (w *Wiki) FileAnswer(a *Answer, title, kind, description string) error {
 		PageKind    string `yaml:"kind"`
 		Description string `yaml:"description"`
 		Parent      string `yaml:"parent"`
-	}{kind, description, w.Link(cited[0])}
-	return writePage(filepath.Join(w.Root, kind, name+".md"), fm, "# "+title+"\n\n"+a.Text)
+	}{kind, description, cited[0]}
+	return writePage(filepath.Join(w.Root, PagesDir, name+".md"), fm, "# "+title+"\n\n"+a.Text)
 }
 
 func writePage(path string, frontmatter any, body string) error {

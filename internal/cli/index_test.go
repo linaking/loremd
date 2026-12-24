@@ -39,7 +39,7 @@ func TestAnIndexSourceIsPulledButNeverIngested(t *testing.T) {
 	answer("index of links", "\r")
 	answer(approvalPrompt, "y\r")
 	wait()
-	page := read(t, filepath.Join(dir, "summary", "sum-Docs.md"))
+	page := read(t, filepath.Join(dir, "pages", "sum-Docs.md"))
 	for _, want := range []string{"index: true\n", "Docs: All about payments."} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("summary page lacks %q:\n%s\n%q", want, page, screen())
@@ -62,7 +62,7 @@ func TestAnIndexSourceIsPulledButNeverIngested(t *testing.T) {
 
 	// A followed index is pulled again when due.
 	links += "- [Payouts](/payouts)\n"
-	summary := filepath.Join(dir, "summary", "sum-Docs.md")
+	summary := filepath.Join(dir, "pages", "sum-Docs.md")
 	write(t, summary, strings.Replace(read(t, summary), "pulled: "+today(), "pulled: 2000-01-01", 1))
 	mustRun(t, "pull", "--due", "--wiki", dir)
 	if got := read(t, filepath.Join(dir, "raw", "sum-docs", "page.md")); got != links {
@@ -82,7 +82,7 @@ func TestAnIndexSourceIsPulledButNeverIngested(t *testing.T) {
 		t.Errorf("fetched another host:\n%s", out)
 	}
 	// A pushed source's host still needs this machine's approval.
-	write(t, filepath.Join(dir, "summary", "sum-Pushed.md"), "---\nkind: summary\nconnector: url\ntarget: "+other+"/llms.txt\n---\n")
+	write(t, filepath.Join(dir, "pages", "sum-Pushed.md"), "---\nkind: summary\nconnector: url\ntarget: "+other+"/llms.txt\n---\n")
 	if out, err := run(t, "fetch", other+"/refunds", "--wiki", dir); err == nil || !strings.Contains(err.Error(), "isn't approved") {
 		t.Errorf("fetched an unapproved host: %v\n%s", err, out)
 	}
@@ -104,7 +104,7 @@ func TestQueryOffersToAddAndIngestAPageAnIndexLinksTo(t *testing.T) {
 	useAgent(t, `if grep -q '# Instructions: query' "$doc"; then
 echo 'The wiki doesn'\''t answer this. `+"`"+link+"`"+` covers it. Ingest it?'
 else
-echo 'It covers refunds.' >> "$LOREMD_WIKI/summary/sum-refunds.md"
+echo 'It covers refunds.' >> "$LOREMD_WIKI/pages/sum-refunds.md"
 fi`)
 
 	// With no terminal, it says how.
@@ -122,7 +122,7 @@ fi`)
 	if got := inHead(t, dir, "raw/sum-refunds"); got != "raw/sum-refunds/page.md\n" {
 		t.Fatalf("not added: %q\n%q", got, screen())
 	}
-	if page := read(t, filepath.Join(dir, "summary", "sum-refunds.md")); !strings.Contains(page, "It covers refunds.") || !strings.Contains(page, "page.md: ") {
+	if page := read(t, filepath.Join(dir, "pages", "sum-refunds.md")); !strings.Contains(page, "It covers refunds.") || !strings.Contains(page, "page.md: ") {
 		t.Errorf("not ingested:\n%s\n%q", page, screen())
 	}
 	clean(t, dir)

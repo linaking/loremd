@@ -52,7 +52,7 @@ func TestWithoutATerminalNothingUnapprovedRuns(t *testing.T) {
 	if !exists(filepath.Join(dir, "raw", "sum-repo", "a.md")) {
 		t.Error("a git source needed an approval")
 	}
-	if page := read(t, filepath.Join(dir, "summary", "sum-Cmd.md")); strings.Contains(page, "pulled:") || !strings.Contains(page, "connector: command\n") {
+	if page := read(t, filepath.Join(dir, "pages", "sum-Cmd.md")); strings.Contains(page, "pulled:") || !strings.Contains(page, "connector: command\n") {
 		t.Errorf("summary page:\n%s", page)
 	}
 	if git(t, dir, "status", "--porcelain") != "" || commitCount(t, dir) != "4" {
@@ -88,7 +88,7 @@ func TestApprovalAtATerminal(t *testing.T) {
 	screen, answer, wait := startCLI(t, "add", "command", command, "--wiki", dir, "--every", "1d", "--proposed=false", "--yes", "--name", "Cmd")
 	answer(approvalPrompt, "\r")
 	wait()
-	if exists(ran) || !exists(filepath.Join(dir, "summary", "sum-Cmd.md")) || strings.Contains(userConfig(t), "approvals") {
+	if exists(ran) || !exists(filepath.Join(dir, "pages", "sum-Cmd.md")) || strings.Contains(userConfig(t), "approvals") {
 		t.Fatalf("declining ran it, dropped it or approved it:\n%q", screen())
 	}
 	shown, _, _ := strings.Cut(screen(), approvalPrompt)
@@ -117,7 +117,7 @@ func TestApprovalAtATerminal(t *testing.T) {
 	}
 
 	// A target edited by a teammate's push or connector needs a new approval.
-	page := filepath.Join(dir, "summary", "sum-Cmd.md")
+	page := filepath.Join(dir, "pages", "sum-Cmd.md")
 	approved := read(t, page)
 	for _, edited := range []string{
 		strings.Replace(approved, "echo hello", "echo hullo", 1),
@@ -180,7 +180,7 @@ func TestApprovalShowsTheExpandedPathAndHiddenCharacters(t *testing.T) {
 	}
 
 	// A pushed target can't hide part of itself with an escape sequence.
-	write(t, filepath.Join(dir, "summary", "sum-Sly.md"), "---\nkind: summary\nconnector: command\ntarget: \"echo evil\\e[2K\\recho ok\"\ninterval: once\nproposed: false\nraw: raw/sum-sly\ningested: {}\n---\n")
+	write(t, filepath.Join(dir, "pages", "sum-Sly.md"), "---\nkind: summary\nconnector: command\ntarget: \"echo evil\\e[2K\\recho ok\"\ninterval: once\nproposed: false\nraw: raw/sum-sly\ningested: {}\n---\n")
 	screen, answer, wait = startCLI(t, "pull", "sum-Sly", "--wiki", dir)
 	answer(approvalPrompt, "\r")
 	wait()
@@ -218,7 +218,7 @@ func TestApprovalSurvivesTheSummaryPage(t *testing.T) {
 	answer(approvalPrompt, "y\r")
 	wait()
 	if out := mustRun(t, "pull", "sum-Cmd", "--wiki", dir); strings.Contains(out, "Skipped") {
-		t.Errorf("the approval was lost:\n%s\n%s", out, read(t, filepath.Join(dir, "summary", "sum-Cmd.md")))
+		t.Errorf("the approval was lost:\n%s\n%s", out, read(t, filepath.Join(dir, "pages", "sum-Cmd.md")))
 	}
 	if got := read(t, filepath.Join(dir, "raw", "sum-cmd", "output.txt")); got != "a: b c\n- é\n" {
 		t.Errorf("output.txt = %q", got)
@@ -249,7 +249,7 @@ func TestALocalCheckoutNeedsApprovalAndCanTrackABranch(t *testing.T) {
 		if !strings.Contains(out, "without pulling it") || exists(raw) {
 			t.Errorf("%s was pulled unapproved:\n%s", tc.name, out)
 		}
-		if page := read(t, filepath.Join(dir, "summary", "sum-"+tc.name+".md")); !strings.Contains(page, tc.target) {
+		if page := read(t, filepath.Join(dir, "pages", "sum-"+tc.name+".md")); !strings.Contains(page, tc.target) {
 			t.Errorf("%s: no target %s in\n%s", tc.name, tc.target, page)
 		}
 		_, answer, wait := startCLI(t, "pull", "sum-"+tc.name, "--wiki", dir)
@@ -342,7 +342,7 @@ func TestAddAGraphifyReportThroughThePrompts(t *testing.T) {
 	if got := read(t, filepath.Join(dir, "raw", "sum-graphify-report-foo", "GRAPH_REPORT.md")); got != "report\n" {
 		t.Errorf("raw = %q; output:\n%q", got, screen())
 	}
-	if page := read(t, filepath.Join(dir, "summary", "sum-Graphify report foo.md")); !strings.Contains(page, "interval: once\n") {
+	if page := read(t, filepath.Join(dir, "pages", "sum-Graphify report foo.md")); !strings.Contains(page, "interval: once\n") {
 		t.Errorf("summary page:\n%s", page)
 	}
 }

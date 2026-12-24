@@ -20,7 +20,7 @@ type page struct {
 	path        string
 	PageKind    string `yaml:"kind"`
 	Description string `yaml:"description"`
-	Parent      any    `yaml:"parent"` // a string when written right: "[[ent-Payments|Payments]]"
+	Parent      any    `yaml:"parent"` // a string when written right: ent-Payments
 	Proposed    bool   `yaml:"proposed"`
 }
 
@@ -127,13 +127,24 @@ func (w *Wiki) RebuildIndex() error {
 		fmt.Fprintf(&b, "\n## %s\n\n", heading)
 		for _, p := range ps {
 			if p.Description == "" {
-				fmt.Fprintf(&b, "- %s\n", w.Link(p.Name))
+				fmt.Fprintf(&b, "- %s\n", w.rootLink(p.Name))
 			} else {
-				fmt.Fprintf(&b, "- %s: %s\n", w.Link(p.Name), p.Description)
+				fmt.Fprintf(&b, "- %s: %s\n", w.rootLink(p.Name), fromRoot(p.Description))
 			}
 		}
 	}
 	return os.WriteFile(filepath.Join(w.Root, "index.md"), []byte(b.String()), 0o644)
+}
+
+// fromRoot points a page's links to other pages at them from the wiki's root.
+func fromRoot(s string) string {
+	return replaceOutsideCode(s, mdLinkRE, func(link string) string {
+		m := mdLinkRE.FindStringSubmatch(link)
+		if m[1] == "!" || linkTarget(m[3]) == "" {
+			return link
+		}
+		return "[" + m[2] + "](" + destination(PagesDir+"/"+strings.Trim(m[3], "<>")) + m[4] + ")"
+	})
 }
 
 // Change is one page created, updated or deleted by a commit.
@@ -161,7 +172,7 @@ func (w *Wiki) logEntry(t time.Time, op, title string, changes []Change) string 
 		b.WriteString("\n")
 	}
 	for _, c := range changes {
-		fmt.Fprintf(&b, "- %s %s\n", c.Action, w.Link(c.Name))
+		fmt.Fprintf(&b, "- %s %s\n", c.Action, w.rootLink(c.Name))
 	}
 	return b.String()
 }

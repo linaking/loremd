@@ -56,19 +56,19 @@ DOC
   export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$1/.insteadOf" GIT_CONFIG_VALUE_0=https://example.invalid/
   loremd add git https://example.invalid/refunds --once --yes --name "Refund docs"
   loremd add git https://example.invalid/payouts --once --yes --proposed --name "Instant payouts"
-  mkdir -p "$1/wiki/concept" "$1/wiki/overview"
-  cat > "$1/wiki/concept/con-Refund.md" <<'DOC'
+  mkdir -p "$1/wiki/pages"
+  cat > "$1/wiki/pages/con-Refund.md" <<'DOC'
 ---
 kind: concept
 description: How and when a customer gets their money back
-parent: "[[ovr-Payments|Payments]]"
+parent: ovr-Payments
 ---
 
 Refunds settle within five business days.[^1]
 
-[^1]: [[sum-Refund docs|Refund docs]], raw/sum-refund-docs/refunds.md:3
+[^1]: Source: [Refund docs](<sum-Refund docs.md>), raw/sum-refund-docs/refunds.md:3
 DOC
-  cat > "$1/wiki/overview/ovr-Payments.md" <<'DOC'
+  cat > "$1/wiki/pages/ovr-Payments.md" <<'DOC'
 ---
 kind: overview
 description: Everything about taking and returning money

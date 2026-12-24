@@ -26,7 +26,7 @@ Every command works from any directory. loremd uses the wiki you're in, or else 
 
 You have no terminal, so loremd can't prompt you: pass every argument. Run `loremd <command> --help` for the flags not shown here.
 
-A page's name is its file name: its page kind's abbreviation, a hyphen and its title, such as `sum-RFC 12`. Its heading is the title alone, and links show the title: `[[sum-RFC 12|RFC 12]]`. `<source>` below is the name of the source's summary page, as `loremd sources` lists it. `--name` takes the title alone. If a name is taken, loremd changes nothing: pass another with `--name`.
+A page's name is its file name: its page kind's abbreviation, a hyphen and its title, such as `sum-RFC 12`. Its heading is the title alone, and links show the title: `[RFC 12](<sum-RFC 12.md>)`, with `<>` around a name with spaces. Every page is a file in `pages/`. `<source>` below is the name of the source's summary page, as `loremd sources` lists it. `--name` takes the title alone. If a name is taken, loremd changes nothing: pass another with `--name`.
 
 Work that needs you:
 
