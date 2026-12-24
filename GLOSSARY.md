@@ -181,7 +181,7 @@ _Avoid_: Contradiction (for an unsettled conflict), discrepancy
 ### Running loremd
 
 **Agent**:
-The LLM agent a user talks to (Claude Code in v1). loremd gives it a skill that calls the CLI.
+The LLM agent a user talks to (Claude Code). loremd gives it a skill that calls the CLI.
 _Avoid_: Assistant, bot, model
 
 **Run mode** *(new)*:

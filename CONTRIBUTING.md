@@ -4,7 +4,7 @@ Thanks for helping. This guide covers what fits, how to check your change, and h
 
 ## What fits
 
-- Read [`docs/product.md`](docs/product.md) first, including [Out of scope for v1](docs/product.md#out-of-scope-for-v1).
+- Read [`docs/product.md`](docs/product.md) first, including [Out of scope](docs/product.md#out-of-scope).
 - Open an issue before a large change, so we can agree on it before you build it.
 - A new kind of source is usually a separate connector, not a change to the core. See [Writing a connector](docs/connectors.md) and [ADR 0001](docs/adr/0001-connectors-are-executables.md).
 - Nothing specific to one organization goes in this repo. Keep it in a private connector or your own wiki.

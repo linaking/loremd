@@ -5,7 +5,7 @@ The architecture decisions behind loremd, settled on 2026-12-21. Each one traces
 ## Runtime and extension
 
 1. **The core is written in Go.** Principle 9 asks for Charmbracelet-style output, and Go has those exact libraries (Bubble Tea, Huh, Lip Gloss). It also ships as one static binary, which is easy to install in containers. See [ADR 0003](adr/0003-core-is-written-in-go.md).
-2. **Connectors are executables on PATH that speak a JSON protocol** over stdin and stdout (`loremd-connector-<kind>`), the way git finds its subcommands. They can be written in any language, and a private one never touches the core (principle 7, the release bar's extension proof). See [ADR 0001](adr/0001-connectors-are-executables.md).
+2. **Connectors are executables on PATH that speak a JSON protocol** over stdin and stdout (`loremd-connector-<kind>`), the way git finds its subcommands. They can be written in any language, and a private one never touches the core (principle 7). See [ADR 0001](adr/0001-connectors-are-executables.md).
    - **The protocol has three messages:** `describe`, `preview`, and `pull`, which takes the source's target and last pull record and returns only what changed. Each call runs the executable once, with one JSON request and one JSON response. Content is always UTF-8 files written into a directory the CLI names. See [ADR 0006](adr/0006-connector-protocol-v1.md), and [`connectors.md`](connectors.md) for how to write one.
    - **MCP sources** (for example an enterprise search tool): only the agent can call MCP. So a connector can answer `pull` with tool calls for the agent, which makes them and hands the results back to the CLI. This mode is a first-class part of the protocol (principle 3).
    - **How a connector is recognised:** any executable on PATH named `loremd-connector-<kind>` is a candidate, as with git and kubectl plugins. The CLI accepts it only if `describe` answers with JSON naming a protocol version this CLI supports. A candidate that fails the handshake is reported, not used. A connector runs only when a source uses its kind, or when connectors are listed. There's no registration and no manifest.
@@ -71,6 +71,7 @@ The architecture decisions behind loremd, settled on 2026-12-21. Each one traces
   | `lint` | deterministic checks; `--llm` adds the health check (run or print mode); `--record-uncited` records existing uncited claims, `--uncited` lists them |
   | `commit` | close a print-mode session, or commit hand edits: lint, log, index, commit; `--abort` abandons a session |
   | `sources` | list; `edit` interval, status or target; `remove`. Marking a source shipped clears its ingest state |
+  | `rename` | rename a page or source, update every reference to it and commit once |
   | `connectors` | list the source kinds available on this machine, and any connector that can't be used and why; needs no wiki |
   | `todo` | list, and at a terminal mark any number done in one commit; `done <page>:<line>` |
   | `schema` | print the page kinds and `schema.md` |

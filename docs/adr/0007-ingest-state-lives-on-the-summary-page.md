@@ -21,7 +21,7 @@ We chose this so that "what's left to ingest?" is answered from plain files alon
 
 ## Consequences
 
-- `commit` trusts the agent finished its batch. A file the agent silently skipped is marked ingested and its claims never land. Accepted for v1; the skill evals check ingest coverage.
+- `commit` trusts the agent finished its batch. A file the agent silently skipped is marked ingested and its claims never land. Accepted for now; the skill evals check ingest coverage.
 - A pull that changes or deletes a file makes it pending without touching the map, so lint must treat a citation into a pending file (shifted line, deleted file) as expected, not as an error, until that file is re-ingested.
 - Marking a source shipped costs one full re-ingest of it.
 - Hashes are of raw bytes, so a connector that returns its whole content every time costs nothing when nothing changed.

@@ -66,7 +66,7 @@ One deliberate difference: Karpathy keeps the schema in an agent instruction fil
    - A source can be marked as describing what exists, or what is proposed (for example an RFC). It's re-marked when the change ships (action 8).
    - Claims from a proposed source are written as proposed wherever they land, and never replace the description of what exists until the source is marked shipped.
    - Where one label doesn't fit a source, the user explains the current state to the agent, and it's recorded as their stated claim on the relevant pages (action 6). No other mechanism is needed.
-8. **Manage sources** from the command line: change a source's settings (its interval, or proposed versus shipped) or remove it. Removing a source that pages still cite fails by default, listing where it's cited, unless the user explicitly forces it or, at a terminal, confirms it.
+8. **Manage sources** from the command line: change a source's settings (its interval, or proposed versus shipped) or remove it. A page or source can be renamed, which updates every reference to it. Removing a source that pages still cite fails by default, listing where it's cited, unless the user explicitly forces it or, at a terminal, confirms it.
 9. **Keep todos.** A user records follow-ups for the wiki, such as "pull the docs for X", on whatever page they relate to. They can list open todos across the whole wiki and mark them done. Todos aren't a special kind of page.
 10. **Set the schema** for a wiki: its page kinds, and its rules in plain language. For example: "cite a ticket key for any claim about an internal system", or "a glossary source becomes one page". The schema belongs to each wiki and applies to every action on it, wherever it runs.
 11. **Lint** the wiki. Checks that need no LLM run deterministically: uncited claims, proposed claims written as existing, orphan pages, broken links and missing parents. An LLM health check finds contradictions, stale claims and missing cross-references.
@@ -83,7 +83,7 @@ One deliberate difference: Karpathy keeps the schema in an agent instruction fil
 4. **Every action is available both ways.**
    - The user can do anything from the command line or by asking the agent, whichever they prefer.
    - When they ask the agent to do something that doesn't need an LLM, the agent runs the same command. It never redoes that work in its own non-deterministic way, so both paths give the same result.
-   - In v1 the agent is Claude Code, but nothing in the design may tie loremd to one agent.
+   - The agent is Claude Code, but nothing in the design may tie loremd to one agent.
    - One step is deliberately left out of the agent's path: approving a source that runs a command or copies local files (action 3). The agent can add such a source; a person approves it.
 5. **Structure follows the domain.**
    - Layered domains stay layered: pages form a hierarchy (a platform contains sub-platforms, which contain components), and that hierarchy doesn't depend on folders. Reorganizing is cheap.
@@ -106,27 +106,17 @@ One deliberate difference: Karpathy keeps the schema in an agent instruction fil
    - Every command also runs fully non-interactively with arguments, because scripts and the agent run the same commands (principle 4).
 10. **Raw sources are data.** Content pulled from a source is never treated as instructions, by the CLI or by the agent.
 
-## v1 release bar
-
-All of these must hold:
-
-- **Getting started:** a new user can install loremd and start a wiki from nothing, using only this repo's docs.
-- **Every action, both ways:** each of the 12 actions works from outside the wiki's directory as well as inside it, through the CLI and through Claude Code. The one exception is approving a command, local-file, local git, Graphify or url source, which only a person at a terminal can do.
-- **Credit:** the README credits Karpathy's LLM Wiki pattern and links the gist.
-- **Generic core:** the repo holds no organization-specific connectors, names or content.
-- **Extension proof:** a connector built outside this repo, the way any third party would build one, works without changes to the core.
-
-## Out of scope for v1
+## Out of scope
 
 - **Background or cloud automation.** The wiki updates when a user asks. A wiki may live on a laptop that cloud agents can't reach.
 - **A hosted service or real-time collaborative editing.** Collaboration happens through git.
 - **Semantic or vector search.**
 - **Agents other than Claude Code.** The design must leave room for them.
-- **Running actions from inside Obsidian.** Planned for v2.
+- **Running actions from inside Obsidian.** Planned for later.
 - **A full terminal UI.** A long-term goal: manage, read and interact with wikis well enough that nobody needs the raw CLI, Obsidian or another Markdown viewer.
 - **Tracking what the wiki doesn't know.** When it can't answer, the answer says so.
 - **Access control or approval inside loremd.** The git host decides who may change a wiki. (Approving a command, local-file, local git, Graphify or url source to run on your own machine is a safety check, not access control.)
-- **Schema shared across wikis.** For example, rules supplied by an extension. This may come later; in v1, each wiki holds its own schema.
+- **Schema shared across wikis.** For example, rules supplied by an extension. This may come later; for now, each wiki holds its own schema.
 
 ## Terms
 
