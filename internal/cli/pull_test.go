@@ -34,7 +34,7 @@ func TestPullSaysWhatToPull(t *testing.T) {
 	_, answer, wait = startCLI(t, "pull", "--wiki", dir)
 	answer("Pull what?", down+"\r")
 	answer("Which source?", "\r")
-	answer("Nothing new from sum-one", "")
+	answer("Pulling sum-one", "") // "Pulled" or "Nothing new": the date can change under the test
 	wait()
 
 	// An agent with a terminal is asked nothing.
