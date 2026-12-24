@@ -129,38 +129,47 @@ func destination(path string) string {
 }
 
 // Init starts a wiki in dir, committing whatever dir already holds along with
-// the new schema, index and log. A wiki is its own git repo, so dir must not be one.
+// the new schema, index and log. Inside another git repo, that repo tracks the
+// wiki, unless it ignores dir: then the wiki gets a repo of its own and ignored
+// is true. dir must not be a repo's top level.
 // If any step fails, Init removes what it created so it can be retried.
-func Init(dir, name string) (_ *Wiki, err error) {
+func Init(dir, name string) (_ *Wiki, ignored bool, err error) {
 	root, err := filepath.Abs(dir)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if _, err := os.Stat(filepath.Join(root, ConfigFile)); err == nil {
-		return nil, fmt.Errorf("%s is already a wiki", root)
+		return nil, false, fmt.Errorf("%s is already a wiki", root)
 	}
 	if _, err := os.Stat(filepath.Join(root, ".git")); err == nil {
-		return nil, fmt.Errorf("%s is already a git repo; a wiki needs a repo of its own", root)
+		return nil, false, fmt.Errorf("%s is already a git repo; give the wiki a folder of its own, such as %s", root, filepath.Join(root, "wiki"))
 	}
 	// Init writes these, and removes them if it fails, so it must never find them already there.
 	created := []string{".git", ConfigFile, "schema.md", ".gitignore", "log.md", "index.md"}
 	for _, f := range created[1:] {
 		if _, err := os.Stat(filepath.Join(root, f)); err == nil {
-			return nil, fmt.Errorf("%s already has a %s; move it aside first", root, f)
+			return nil, false, fmt.Errorf("%s already has a %s; move it aside first", root, f)
 		}
 	}
 	id := make([]byte, 16)
 	if _, err := rand.Read(id); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	_, statErr := os.Stat(root)
 	createdRoot := errors.Is(statErr, fs.ErrNotExist)
 	if err := os.MkdirAll(root, 0o755); err != nil {
-		return nil, err
+		return nil, false, err
 	}
+	var w *Wiki
+	nested := false
 	defer func() {
 		if err == nil {
 			return
+		}
+		if nested {
+			// Unstage what the failed commit added, while the folder is still there.
+			_, resetErr := w.git("reset", "-q", "--", ".")
+			err = errors.Join(err, resetErr)
 		}
 		if createdRoot {
 			os.RemoveAll(root)
@@ -178,31 +187,85 @@ func Init(dir, name string) (_ *Wiki, err error) {
 	}
 	for name, content := range files {
 		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o644); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
-	w, err := Open(root)
+	w, err = Open(root)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if err := w.RebuildIndex(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	if _, err := w.git("init", "-q"); err != nil {
-		return nil, err
+	if enclosed(root) {
+		if ignored, err = w.ignoredByRepo(); err != nil {
+			return nil, false, err
+		}
+		nested = !ignored
 	}
-	if _, err := w.git("add", "--all"); err != nil {
-		return nil, err
+	if !nested {
+		if _, err := w.git("init", "-q"); err != nil {
+			return nil, false, err
+		}
 	}
-	if _, err := w.git("commit", "-q", "-m", commitMessage("init", name)); err != nil {
-		return nil, err
+	if err := w.commit(commitMessage("init", name)); err != nil {
+		return nil, false, err
 	}
-	return w, nil
+	return w, ignored, nil
+}
+
+// enclosed reports whether a folder above root is a git repo.
+func enclosed(root string) bool {
+	for dir := filepath.Dir(root); ; dir = filepath.Dir(dir) {
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+			return true
+		}
+		if dir == filepath.Dir(dir) {
+			return false
+		}
+	}
+}
+
+// ignoredByRepo reports whether the enclosing repo ignores the wiki's folder. It
+// fails if the repo ignores only some of the wiki's files, which would be lost.
+func (w *Wiki) ignoredByRepo() (bool, error) {
+	// Not w.git: check-ignore rejects --literal-pathspecs. It exits 1 when nothing is ignored.
+	check := func(paths ...string) (string, error) {
+		out, err := exec.Command("git", append([]string{"-C", w.Root, "check-ignore", "--"}, paths...)...).Output()
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			if ee.ExitCode() == 1 {
+				return "", nil
+			}
+			return "", fmt.Errorf("git check-ignore: %s", strings.TrimSpace(string(ee.Stderr)))
+		}
+		return strings.TrimSpace(string(out)), err
+	}
+	if out, err := check("."); err != nil || out != "" {
+		return out != "", err
+	}
+	out, err := check(ConfigFile, "schema.md", ".gitignore", "log.md", "index.md", PagesDir+"/con-probe.md")
+	if err == nil && out != "" {
+		err = fmt.Errorf("the enclosing repo ignores some of the wiki's files (%s); ignore the whole folder or none of it", strings.ReplaceAll(out, "\n", ", "))
+	}
+	return false, err
 }
 
 func (w *Wiki) git(args ...string) (string, error) {
+	return w.gitWith(nil, "", args...)
+}
+
+// gitWith is git with more environment variables and something on stdin.
+func (w *Wiki) gitWith(env []string, stdin string, args ...string) (string, error) {
+	argv := append([]string{"-C", w.Root}, args...)
 	// Paths are literal, so a raw folder or page named with a * never matches another's files.
-	cmd := exec.Command("git", append([]string{"--literal-pathspecs", "-C", w.Root}, args...)...)
+	// commit takes none, and its hooks would inherit the setting.
+	if args[0] != "commit" {
+		argv = append([]string{"--literal-pathspecs"}, argv...)
+	}
+	cmd := exec.Command("git", argv...)
+	cmd.Env = append(os.Environ(), env...)
+	cmd.Stdin = strings.NewReader(stdin)
 	start := time.Now()
 	out, err := cmd.Output()
 	slog.Debug("exec", "argv", cmd.Args, "dir", cmd.Dir, "exit", cmd.ProcessState.ExitCode(), "took", time.Since(start), "err", err)

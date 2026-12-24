@@ -46,7 +46,13 @@ loremd skill install
 loremd init ~/wiki --name wiki --default
 ```
 
-A wiki is a git repo of its own, so give it a new directory. `--default` makes it the one loremd uses from any directory where you don't name another.
+Give it a new directory. `--default` makes it the one loremd uses from any directory where you don't name another.
+
+Where the directory is decides which git repo tracks the wiki:
+
+- **Outside any repo**, the wiki is a git repo of its own.
+- **Inside a project's repo**, such as `loremd init docs/wiki`, the project tracks it. Wiki commits land on the branch you have checked out and run the project's commit hooks. loremd stages and commits only the wiki folder (a hook may add more), and won't commit while a merge or cherry-pick is in progress.
+- **In a folder the project ignores**, the wiki is a repo of its own, and the project doesn't track it. To have the project track it later, delete the wiki's `.git` before you stop ignoring the folder, which loses the wiki's local history. Otherwise the project records only a gitlink, not the files.
 
 Two files in it are yours to edit whenever you like: `loremd.toml` holds the page kinds and their abbreviations, and `schema.md` holds the rules the LLM follows, in plain language. The defaults are fine to start with. Run `loremd commit` after you edit anything by hand.
 

@@ -381,6 +381,122 @@ func TestCommitAcceptsFrontmatterEdgeCases(t *testing.T) {
 	}
 }
 
+// project is a git repo with a commit, plus a staged and an unstaged change.
+func project(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	git(t, dir, "init", "-q")
+	write(t, filepath.Join(dir, "code.go"), "one\n")
+	write(t, filepath.Join(dir, ".gitignore"), "local/\n")
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-qm", "start")
+	write(t, filepath.Join(dir, "code.go"), "two\n")
+	git(t, dir, "add", "code.go")
+	write(t, filepath.Join(dir, "code.go"), "three\n")
+	write(t, filepath.Join(dir, "notes.txt"), "untracked\n")
+	return dir
+}
+
+// linkedPages writes two pages that pass lint, con-name and con-Top, each the other's parent.
+func linkedPages(t *testing.T, dir, name string) {
+	t.Helper()
+	for page, parent := range map[string]string{name: "Top", "Top": name} {
+		write(t, filepath.Join(dir, "pages", "con-"+page+".md"), "---\nkind: concept\ndescription: d\nparent: con-"+parent+"\n---\n# "+page+"\n")
+	}
+}
+
+// outside is how everything but the wiki folder stands.
+func outside(t *testing.T, repo string) string {
+	t.Helper()
+	return git(t, repo, "status", "--porcelain", "--", ".", ":(exclude)wiki") + git(t, repo, "diff", "--cached", "--", "code.go") + read(t, filepath.Join(repo, "code.go"))
+}
+
+func TestNestedWikiLeavesTheProjectAlone(t *testing.T) {
+	env(t)
+	repo := project(t)
+	before := outside(t, repo)
+	dir := filepath.Join(repo, "wiki")
+	mustRun(t, "init", dir, "--name", "x")
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+		t.Fatal("nested wiki has its own .git")
+	}
+
+	linkedPages(t, dir, "Old")
+	if out := mustRun(t, "commit", "--wiki", dir); !strings.Contains(out, "Old") {
+		t.Errorf("commit didn't name the page:\n%s", out)
+	}
+	mustRun(t, "rename", "con-Old", "New", "--wiki", dir)
+
+	// A file becomes a folder. The hook must see git's usual pathspecs.
+	asset := filepath.Join(dir, "assets")
+	write(t, asset, "file\n")
+	mustRun(t, "commit", "--wiki", dir)
+	if err := os.Remove(asset); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(asset, "y.txt"), "folder\n")
+	linkedPages(t, dir, "Other")
+	mustRun(t, "commit", "--wiki", dir)
+	if s := git(t, repo, "status", "--porcelain", "--", "wiki"); s != "" {
+		t.Errorf("wiki left changed:\n%s", s)
+	}
+
+	// A failing hook rolls the rename back.
+	hook := filepath.Join(repo, ".git", "hooks", "pre-commit")
+	write(t, hook, "#!/bin/sh\nexit 1\n")
+	if err := os.Chmod(hook, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, "rename", "con-New", "Newer", "--wiki", dir); err == nil {
+		t.Fatal("the project's hook didn't run")
+	}
+	if s := git(t, repo, "status", "--porcelain", "--", "wiki"); s != "" {
+		t.Errorf("wiki left changed:\n%s", s)
+	}
+	if _, err := run(t, "init", filepath.Join(repo, "second"), "--name", "y"); err == nil {
+		t.Fatal("init passed a failing hook")
+	}
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := outside(t, repo); got != before {
+		t.Errorf("outside changed:\n%s\nwant:\n%s", got, before)
+	}
+	if files := git(t, repo, "log", "--format=", "--name-only", "HEAD~5..HEAD"); strings.Contains(files, "code.go") || strings.Contains(files, "notes.txt") {
+		t.Errorf("committed outside the wiki:\n%s", files)
+	}
+}
+
+func TestNestedWikiRefusesToCommitDuringAMerge(t *testing.T) {
+	env(t)
+	repo := t.TempDir()
+	git(t, repo, "init", "-q")
+	dir := filepath.Join(repo, "wiki")
+	mustRun(t, "init", dir, "--name", "x")
+	git(t, repo, "checkout", "-qb", "other")
+	git(t, repo, "commit", "-qm", "other", "--allow-empty")
+	git(t, repo, "checkout", "-q", "-")
+	git(t, repo, "merge", "-q", "--no-ff", "--no-commit", "other")
+	linkedPages(t, dir, "A")
+	if _, err := run(t, "commit", "--wiki", dir); err == nil || !strings.Contains(err.Error(), "merge is in progress") {
+		t.Fatalf("commit during a merge: %v", err)
+	}
+	read(t, filepath.Join(dir, "pages", "con-A.md"))
+}
+
+func TestInitInAnIgnoredFolderMakesItsOwnRepo(t *testing.T) {
+	env(t)
+	repo := project(t)
+	dir := filepath.Join(repo, "local", "wiki")
+	if out := mustRun(t, "init", dir, "--name", "x"); !strings.Contains(out, "ignores that folder") {
+		t.Errorf("init didn't say the folder is ignored:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestInitRefusesAnExistingGitRepo(t *testing.T) {
 	env(t)
 	dir := t.TempDir()

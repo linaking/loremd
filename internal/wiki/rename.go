@@ -31,7 +31,7 @@ func (w *Wiki) PageNames() ([]string, error) {
 
 // CheckClean fails if the wiki has uncommitted changes.
 func (w *Wiki) CheckClean() error {
-	status, err := w.git("status", "--porcelain", "--untracked-files=all")
+	status, err := w.status(".")
 	if err == nil && status != "" {
 		err = errors.New("the wiki has uncommitted changes; run loremd commit first")
 	}
@@ -42,7 +42,7 @@ func (w *Wiki) CheckClean() error {
 // it and commits once. A failure leaves the wiki as it was. It returns the old
 // name as the page had it, and the new one. The caller holds the lock.
 func (w *Wiki) Rename(old, title string) (_, _ string, err error) {
-	// Commit takes the whole tree, and HEAD is what a failed rename goes back to.
+	// Commit takes the whole wiki, and HEAD is what a failed rename goes back to.
 	if err := w.CheckClean(); err != nil {
 		return "", "", err
 	}
@@ -202,7 +202,7 @@ func (w *Wiki) Rename(old, title string) (_, _ string, err error) {
 		for path, b := range before {
 			err = errors.Join(err, os.WriteFile(path, b, 0o644))
 		}
-		_, resetErr := w.git("reset", "-q") // the tree was clean, so the index was HEAD's
+		_, resetErr := w.git("reset", "-q", "--", ".") // the wiki was clean, so the index was HEAD's
 		err = errors.Join(err, resetErr)
 	}()
 	for path, content := range after {

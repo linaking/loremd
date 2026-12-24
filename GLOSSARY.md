@@ -9,7 +9,7 @@ Terms from Karpathy's pattern keep his meaning. Terms marked *(new)* are loremd'
 ### The wiki
 
 **Wiki**:
-One git repo holding a domain's **raw sources**, **pages** and **schema**, and nothing about it lives outside that repo.
+One folder tracked by git, holding a domain's **raw sources**, **pages** and **schema**; nothing about it lives outside that folder. It is either its own repo or a folder of another project's repo.
 _Avoid_: Vault, knowledge base, repo (when the wiki is meant)
 
 **Page**:

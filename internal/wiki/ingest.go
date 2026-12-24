@@ -282,7 +282,7 @@ func (w *Wiki) MarkIngested(batches []Batch) (undo func() error, err error) {
 // CheckRaw fails if anything under raw/ differs from the last commit. A pull
 // commits what it writes, so such a change came from somewhere else.
 func (w *Wiki) CheckRaw() error {
-	status, err := w.git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--", "raw")
+	status, err := w.status("raw")
 	if err != nil || status == "" {
 		return err
 	}
