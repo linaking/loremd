@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/creack/pty"
 )
 
@@ -417,10 +418,11 @@ func TestQueryOffersToFile(t *testing.T) {
 	answer("Page kind", "\r") // synthesis is preselected
 	answer("Page title", "\r")
 	wait()
-	if i, j := strings.Index(screen(), "They post daily"), strings.Index(screen(), "File this answer"); i < 0 || i > j {
-		t.Errorf("the answer isn't shown before the question:\n%q", screen())
+	shown := ansi.Strip(screen())
+	if i, j := strings.Index(shown, "They post daily.¹"), strings.Index(shown, "File this answer"); i < 0 || i > j || !strings.Contains(shown, "Citations") {
+		t.Errorf("the answer isn't shown rendered before the question:\n%q", screen())
 	}
-	if !strings.Contains(read(t, filepath.Join(dir, "pages", "syn-How often.md")), "They post daily") {
+	if !strings.Contains(read(t, filepath.Join(dir, "pages", "syn-How often.md")), ledgerAnswer) {
 		t.Error("not filed")
 	}
 	before := commitCount(t, dir)
@@ -430,6 +432,16 @@ func TestQueryOffersToFile(t *testing.T) {
 	wait()
 	if commitCount(t, dir) != before || !strings.Contains(screen(), "loremd file ") {
 		t.Errorf("No filed it, or doesn't say how to file it later:\n%q", screen())
+	}
+
+	t.Setenv("NO_COLOR", "yes")
+	screen, answer, wait = startCLI(t, "query", "And now?", "--wiki", dir)
+	answer("File this answer", "n")
+	wait()
+	// The prompt after it has its own styling.
+	shown, _, _ = strings.Cut(screen(), "\x1b[?2026$p") // where the prompt starts
+	if strings.Contains(shown, "\x1b[3") || !strings.Contains(ansi.Strip(shown), "daily.¹") {
+		t.Errorf("NO_COLOR: %q", shown)
 	}
 }
 
