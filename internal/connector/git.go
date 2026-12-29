@@ -176,10 +176,12 @@ func expandBraces(s string) []string {
 }
 
 // matchGlob reports whether the slash-separated name matches pattern, where **
-// as a whole segment matches any number of folders.
+// as a whole segment matches any number of folders. An alternative with no
+// wildcard, such as docs/{a,b}, is a plain path: a folder takes all in it.
 func matchGlob(pattern, name string) bool {
 	for _, p := range expandBraces(pattern) {
-		if matchSegs(strings.Split(p, "/"), strings.Split(name, "/")) {
+		if !strings.ContainsAny(p, "*?[") && strings.HasPrefix(name, p+"/") ||
+			matchSegs(strings.Split(p, "/"), strings.Split(name, "/")) {
 			return true
 		}
 	}
