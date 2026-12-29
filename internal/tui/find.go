@@ -144,7 +144,8 @@ func (m *model) actions() []action {
 		}
 	}
 	k := keymap
-	add(-1, k.Read, k.Files, k.Help, k.Quit)
+	add(-1, k.Read, k.Files, k.Sources, k.Help, k.Quit)
+	add(screenSources, k.PullDue, k.PullOne, k.Remove)
 	add(screenRead, k.Tree, k.Proof, k.Outline, k.Backlinks, k.Order, k.Back, k.Forward, k.NextLink, k.PrevLink,
 		k.Follow, k.Up, k.Down, k.PageUp, k.PageDown, k.Left, k.Right, k.Page, k.Open)
 	add(screenFiles, k.Filter, k.Diff, k.Copy)
