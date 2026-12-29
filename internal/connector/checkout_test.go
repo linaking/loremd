@@ -109,6 +109,8 @@ func TestUntrackedCheckoutIsReadFromDisk(t *testing.T) {
 		{"//README.md", []string{"README.md"}},
 		{"//docs/**/{a,b}.md", []string{"a.md", "sub/b.md"}},
 		{"//docs/x.log", nil},
+		{"//{docs/sub,swapped}", []string{"docs/sub/b.md", "swapped/k.md"}},
+		{"//docs/{sub,a.md}", []string{"a.md", "sub/b.md"}},
 		{"//doc", nil},
 	} {
 		p, err := (&Git{}).Preview(Request{Target: repo + tc.path})
