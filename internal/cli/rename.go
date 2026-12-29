@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/linaking/loremd/v2/internal/tui"
+
 	"github.com/spf13/cobra"
 )
 
@@ -18,6 +20,13 @@ func renameCmd() *cobra.Command {
 			w, err := resolve(cmd)
 			if err != nil {
 				return err
+			}
+			if len(args) < 2 && !force && appCanOpen() {
+				start := tui.Start{Screen: tui.StartRename}
+				if len(args) == 1 {
+					start.Name = args[0]
+				}
+				return openApp(cmd, w, start)
 			}
 			if err := lock(cmd, w, "rename", force); err != nil {
 				return err

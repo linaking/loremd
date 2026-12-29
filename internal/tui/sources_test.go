@@ -4,7 +4,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/linaking/loremd/v2/internal/wiki"
@@ -18,12 +20,24 @@ func drive(m *model, k string) {
 		if cmd == nil {
 			return
 		}
-		switch msg := cmd().(type) {
-		case tea.BatchMsg:
-			for _, c := range msg {
-				run(c)
+		got := make(chan tea.Msg, 1)
+		go func() { got <- cmd() }()
+		var msg tea.Msg
+		select {
+		case msg = <-got:
+		case <-time.After(200 * time.Millisecond):
+			return
+		}
+		// A sequence's type is unexported.
+		if v := reflect.ValueOf(msg); v.Kind() == reflect.Slice && v.Type().Elem() == reflect.TypeFor[tea.Cmd]() {
+			for i := range v.Len() {
+				run(v.Index(i).Interface().(tea.Cmd))
 			}
-		case pullStarted, pullDone:
+			return
+		}
+		switch msg := msg.(type) {
+		case nil, tea.WindowSizeMsg:
+		default:
 			_, next := m.Update(msg)
 			run(next)
 		}

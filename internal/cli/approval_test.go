@@ -335,8 +335,9 @@ func TestAddAGraphifyReportThroughThePrompts(t *testing.T) {
 	answer("Pull again every", "\r")
 	answer("proposed change", "\r")
 	answer("Page title", "\r")
-	answer(`Add it as "`, "y\r")
-	answer(approvalPrompt, "y\r")
+	answer("Add it?", "y\r")
+	answer("Approve this on this machine?", "y")
+	answer("pulled it into", "q")
 	wait()
 
 	if got := read(t, filepath.Join(dir, "raw", "sum-graphify-report-foo", "GRAPH_REPORT.md")); got != "report\n" {

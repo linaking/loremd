@@ -139,9 +139,8 @@ func (m *model) startPull(name string) tea.Cmd {
 					fail(s, err)
 					continue
 				}
-				heading := fmt.Sprintf("Approval needed: %s is a %s source, and this machine hasn't approved it.", ops.Visible(s.Name), ops.Visible(s.SourceKind))
 				m.ask = &prompt{
-					text: heading + "\n\n" + ops.Visible(text) + "\n\nApprove this on this machine?",
+					text: approvalQuestion(s, text),
 					yes: func() tea.Cmd {
 						if err := m.w.Approve(s, time.Now()); err != nil {
 							fail(s, err)
@@ -210,15 +209,13 @@ func (m *model) pulled(done pullDone) tea.Cmd {
 	if len(done.skipped) > 0 {
 		parts = append(parts, "not approved: "+strings.Join(done.skipped, ", "))
 	}
-	for _, p := range done.p.Waiting {
-		parts = append(parts, fmt.Sprintf("needs the agent: run loremd pull %q", p.Source))
-	}
+	agent := m.needsAgent(done.p.Waiting, &parts)
 	m.status = oneLine(strings.Join(parts, " · "))
 	m.showSource()
 	if m.quitting {
 		return tea.Quit
 	}
-	return nil
+	return agent
 }
 
 // jobLine is the status line while a pull runs.
@@ -228,6 +225,9 @@ func (m *model) jobLine() string {
 	done := max(j.n-1, 0) * barWidth / max(j.total, 1)
 	bar := title.Render(strings.Repeat("█", done)) + faint.Render(strings.Repeat("░", barWidth-done))
 	s := fmt.Sprintf("%s %s pulling %d/%d %s", j.spinner.View(), bar, j.n, j.total, oneLine(j.name))
+	if j.total == 0 {
+		s = j.spinner.View() + " " + oneLine(j.name)
+	}
 	if m.quitting {
 		s += " · quitting when it's done"
 	}
@@ -404,7 +404,7 @@ func (m *model) showSource() { m.detail = 0 }
 func (m *model) sourceDetail(width int) []string {
 	s := m.selected()
 	if s == nil {
-		return []string{"No sources. Add one with loremd add."}
+		return []string{"No sources. Press a to add one."}
 	}
 	lines := []string{title.Render(oneLine(s.Name))}
 	add := func(format string, args ...any) {
@@ -470,7 +470,7 @@ func (m *model) pressPrompt(msg tea.KeyPressMsg) tea.Cmd {
 	if answer != nil {
 		return answer()
 	}
-	m.unlock()
+	m.discard()
 	return nil
 }
 
@@ -494,6 +494,16 @@ func (m *model) pressSources(msg tea.KeyPressMsg) tea.Cmd {
 		}
 	case is(keymap.Remove):
 		return m.remove()
+	case is(keymap.Add):
+		return m.add(Add{AskIndex: true})
+	case is(keymap.Edit):
+		if s := m.selected(); s != nil {
+			return m.edit(s.Name)
+		}
+	case is(keymap.Rename):
+		if s := m.selected(); s != nil {
+			return m.rename(s.Name)
+		}
 	case is(keymap.Follow):
 		if s := m.selected(); s != nil && slices.ContainsFunc(m.pages, func(p wiki.Page) bool { return p.Name == s.Name }) {
 			m.switchTo(screenRead)
@@ -520,14 +530,14 @@ func sourcesBindings() keys {
 
 func (sourcesKeys) ShortHelp() []key.Binding {
 	k := sourcesBindings()
-	return []key.Binding{k.Up, k.Down, k.PullDue, k.PullOne, k.Remove, k.Follow, k.Find, k.Help, k.Quit}
+	return []key.Binding{k.Add, k.PullDue, k.PullOne, k.Edit, k.Rename, k.Remove, k.Follow, k.Find, k.Help, k.Quit}
 }
 
 func (sourcesKeys) FullHelp() [][]key.Binding {
 	k := sourcesBindings()
 	return [][]key.Binding{
 		{k.Up, k.Down, k.PageUp, k.PageDown},
-		{k.PullDue, k.PullOne, k.Remove, k.Follow},
+		{k.Add, k.PullDue, k.PullOne, k.Edit, k.Rename, k.Remove, k.Follow},
 		{k.Read, k.Files, k.Sources},
 		{k.Find, k.Help, k.Quit},
 	}
