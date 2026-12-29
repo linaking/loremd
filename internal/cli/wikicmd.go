@@ -113,12 +113,8 @@ func wikiCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if _, ok := uc.Wikis[name]; !ok {
-				return fmt.Errorf("no wiki named %q", name)
-			}
-			delete(uc.Wikis, name)
-			if uc.Default == name {
-				uc.Default = ""
+			if err := uc.RemoveWiki(name); err != nil {
+				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Removed wiki %s (its files are untouched)\n", name)
 			return nil
@@ -132,10 +128,9 @@ func wikiCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if _, ok := uc.Wikis[name]; !ok {
-				return fmt.Errorf("no wiki named %q; name it first with `loremd wiki add`", name)
+			if err := uc.SetDefault(name); err != nil {
+				return err
 			}
-			uc.Default = name
 			fmt.Fprintf(cmd.OutOrStdout(), "Default wiki is now %s\n", name)
 			return nil
 		}),

@@ -2,12 +2,11 @@ package cli
 
 import (
 	"errors"
-	"fmt"
+	"github.com/linaking/loremd/v2/internal/ops"
 	"io"
 	"strings"
 	"time"
 
-	"github.com/linaking/loremd/v2/internal/wiki"
 	"github.com/spf13/cobra"
 )
 
@@ -40,19 +39,18 @@ loremd commit. An open session holds the wiki's lock. loremd commit --abort aban
 			if err != nil {
 				return err
 			}
-			command, err := agentCommand(cmd, print)
+			doc, err := ops.StateDocument(w, claim, cite)
 			if err != nil {
 				return err
 			}
-			input := fmt.Sprintf("# Stated claim\n\nThe wiki is at %s\n\nCitation: `%s`\n\n%s\n", visible(w.Root), cite, claim)
-			doc, err := agentDocument(w, input, stateDoc)
+			command, err := agentCommand(cmd, print)
 			if err != nil {
 				return err
 			}
 			if err := lock(cmd, w, "state", force); err != nil {
 				return err
 			}
-			if err := openState(w, claim); err != nil {
+			if err := ops.OpenState(w, claim); err != nil {
 				return errors.Join(err, w.Unlock())
 			}
 			if command == "" {
@@ -65,12 +63,4 @@ loremd commit. An open session holds the wiki's lock. loremd commit --abort aban
 	cmd.Flags().BoolVar(&print, "print", false, "print the claim and instructions for the calling agent, even with an agent command configured")
 	cmd.Flags().BoolVar(&force, "force", false, "remove another holder's lock first, printing whose it was")
 	return cmd
-}
-
-// openState opens the session. It fails early on what loremd commit would refuse later.
-func openState(w *wiki.Wiki, claim string) error {
-	if err := w.CheckRaw(); err != nil {
-		return err
-	}
-	return w.OpenSession(oneLine(claim), nil)
 }

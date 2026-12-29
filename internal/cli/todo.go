@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"github.com/linaking/loremd/v2/internal/ops"
 	"strconv"
 	"strings"
 
@@ -11,21 +12,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// markDone marks todos done and commits them once, the way loremd commit does.
-func markDone(cmd *cobra.Command, w *wiki.Wiki, at ...wiki.Todo) (err error) {
-	if err := w.Lock("todo"); err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, w.Unlock()) }()
-	done, err := w.Done(at...)
-	if err != nil {
-		return err
-	}
-	texts := make([]string, len(done))
-	for i, t := range done {
-		texts[i] = t.Text
-	}
-	return commitLocked(cmd, w, "todo", "done: "+strings.Join(texts, "; "))
+// markDone marks todos done and commits them once.
+func markDone(cmd *cobra.Command, w *wiki.Wiki, at ...wiki.Todo) error {
+	c, err := ops.MarkDone(w, at...)
+	return reportCommit(cmd, w, c, err)
 }
 
 func todoCmd() *cobra.Command {

@@ -5,16 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/linaking/loremd/v2/internal/ops"
 	"io"
 	"net/url"
 	"path"
-	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2/tree"
@@ -59,7 +56,7 @@ page to ingest.
 				return err
 			}
 			if print {
-				doc, err := addSourceDocument(w)
+				doc, err := ops.AddSourceDocument(w)
 				if err != nil {
 					return err
 				}
@@ -91,21 +88,8 @@ page to ingest.
 				return missing("the target")
 			}
 			target := args[1]
-			if index && sourceKind != "url" {
-				return errors.New("--index is only for a url source")
-			}
-			if description != "" && !index {
-				return errors.New("--description needs --index; ingest writes every other source's")
-			}
-			if track {
-				if sourceKind != "git" {
-					return errors.New("--track is only for a git source")
-				}
-				if target, err = connector.Track(target, branch); err != nil {
-					return err
-				}
-			}
-			interval, err := intervalFlag(every, once)
+			src, err := ops.NewSource(ops.NewSourceValues{SourceKind: sourceKind, Target: target, Every: every, Once: once,
+				Track: track, Branch: branch, Proposed: proposed, Index: index, Description: description})
 			if err != nil {
 				return err
 			}
@@ -116,7 +100,7 @@ page to ingest.
 			unlock := sync.OnceValue(w.Unlock)
 			defer func() { err = errors.Join(err, unlock()) }()
 
-			p, err := c.Preview(connector.Request{Protocol: connector.Protocol, Message: "preview", Target: target})
+			p, err := c.Preview(connector.Request{Protocol: connector.Protocol, Message: "preview", Target: src.Target})
 			if err != nil {
 				return err
 			}
@@ -130,7 +114,7 @@ page to ingest.
 			}
 			if !yes && !cmd.Flags().Changed("name") && person() {
 				// A default that won't do is asked for by freeTitle, which says why.
-				problem, err := titleProblem(w, wiki.SummaryPageKind, title)
+				problem, err := ops.TitleProblem(w, wiki.SummaryPageKind, title)
 				if err != nil {
 					return err
 				}
@@ -155,8 +139,6 @@ page to ingest.
 				}
 			}
 
-			src := &wiki.Source{SourceKind: sourceKind, Target: target, Interval: interval, Proposed: proposed,
-				Index: index, Description: oneLine(description)}
 			if err := w.AddSource(title, src); err != nil {
 				return err
 			}
@@ -164,28 +146,21 @@ page to ingest.
 			if err != nil {
 				return errors.Join(err, w.RemoveSource(src))
 			}
+			round, err := ops.FinishAdd(w, name, src, c, approved, time.Now())
+			if err != nil {
+				return err
+			}
 			if !approved {
-				if _, _, err := w.Commit("add", name, src); err != nil {
-					return err
-				}
 				fmt.Fprintf(out, "Added %s without pulling it: %s\n", name, unapprovedHint)
 				return nil
 			}
-			err = w.Pull(src, c, time.Now())
-			var needs *wiki.NeedsAgentError
-			if err != nil && !errors.As(err, &needs) {
-				return errors.Join(err, w.RemoveSource(src))
-			}
-			if _, _, err := w.Commit("add", name, src); err != nil {
-				return err
-			}
 			var agentErr error
-			if needs != nil {
+			if round != nil {
 				if err := unlock(); err != nil {
 					return err
 				}
-				var left []pendingSource
-				left, agentErr = pullWithAgent(cmd, w, []pendingSource{{name, needs.Round}})
+				var left []ops.PendingSource
+				left, agentErr = pullWithAgent(cmd, w, []ops.PendingSource{{Source: name, Round: *round}})
 				if len(left) > 0 {
 					fmt.Fprintf(out, "Added %s. It isn't pulled yet: 1 source needs the agent (loremd pull --pending --due)\n", name)
 					return agentErr
@@ -327,48 +302,12 @@ func intervalInput(v *string) *huh.Input {
 	})
 }
 
-// addSourceDocument is the document that tells an agent how to add a source, with
-// the source kinds this machine can use as its input.
-func addSourceDocument(w *wiki.Wiki) (string, error) {
-	var b strings.Builder
-	fmt.Fprintf(&b, "# Source kinds\n\nThe wiki is at %s\n\nEach source kind this machine can use, and what its target is:\n\n", visible(w.Root))
-	for _, kind := range connector.SourceKinds() {
-		c, err := connector.Get(kind)
-		if err != nil {
-			continue // loremd connectors says why
-		}
-		d, err := c.Describe()
-		if err != nil {
-			return "", err
-		}
-		fmt.Fprintf(&b, "- %s: %s\n", visible(kind), visible(d.Summary))
-	}
-	return agentDocument(w, b.String(), addSourceDoc)
-}
-
-// intervalFlag reads --every or --once. At a terminal, askAdd has filled in every when neither is given.
-func intervalFlag(every string, once bool) (string, error) {
-	var interval string
-	switch {
-	case once && every != "":
-		return "", errors.New("pass --every or --once, not both")
-	case once:
-		interval = "once"
-	case every != "":
-		interval = every
-	default:
-		return "", missing("--every or --once")
-	}
-	_, err := wiki.ParseInterval(interval)
-	return interval, err
-}
-
 // freeTitle returns title once a new page of kind can have it. A title that's invalid,
 // or whose page name is taken, is asked for again at a terminal and fails without one:
 // loremd never changes a name to get around a conflict (architecture decision 23).
 func freeTitle(w *wiki.Wiki, kind, title string) (string, error) {
 	for {
-		problem, err := titleProblem(w, kind, title)
+		problem, err := ops.TitleProblem(w, kind, title)
 		if problem == "" || err != nil {
 			return title, err
 		}
@@ -379,18 +318,6 @@ func freeTitle(w *wiki.Wiki, kind, title string) (string, error) {
 			return "", err
 		}
 	}
-}
-
-// titleProblem says why a new page of kind can't have title, or "" if it can.
-func titleProblem(w *wiki.Wiki, kind, title string) (string, error) {
-	if err := wiki.ValidName(title); err != nil {
-		return err.Error(), nil
-	}
-	name := w.PageName(kind, title)
-	if taken, err := w.NameTaken(name); taken || err != nil {
-		return fmt.Sprintf("the name %q is taken", name), err
-	}
-	return "", nil
 }
 
 const unapprovedHint = "not approved on this machine. A person can approve it by running `loremd pull <source>` in a terminal."
@@ -423,15 +350,6 @@ func approve(out io.Writer, w *wiki.Wiki, s *wiki.Source, c connector.Connector)
 		return false, err
 	}
 	return true, w.Approve(s, time.Now())
-}
-
-// visible quotes a string holding anything that doesn't print, such as an escape
-// sequence, so a pushed target can't hide part of itself from the person approving it.
-func visible(s string) string {
-	if strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) || !utf8.ValidString(s) {
-		return strconv.Quote(s)
-	}
-	return s
 }
 
 func pullCmd() *cobra.Command {
@@ -512,16 +430,14 @@ prints another round of calls in the same form as --pending.`,
 				return err
 			}
 			out := cmd.OutOrStdout()
-			var pulled, unapproved []string
-			var pulledSrcs []*wiki.Source
-			var waiting []pendingSource
+			var unapproved []string
 			if len(srcs) == 0 && len(failed) == 0 {
 				fmt.Fprintln(out, "Nothing is due.")
 				return nil
 			}
 			// Ask for every approval before pulling anything, so quitting at a
 			// prompt leaves no pulled source uncommitted.
-			ready := map[*wiki.Source]connector.Connector{}
+			var ready []ops.Ready
 			for _, s := range srcs {
 				c, err := connector.Get(s.SourceKind)
 				if err != nil {
@@ -535,47 +451,31 @@ prints another round of calls in the same form as --pending.`,
 				case err != nil:
 					failed.add(cmd, s, err)
 				case ok:
-					ready[s] = c
+					ready = append(ready, ops.Ready{Source: s, Connector: c})
 				default:
 					unapproved = append(unapproved, visible(s.Name))
 				}
 			}
-			for _, s := range srcs {
-				c, ok := ready[s]
-				if !ok {
-					continue
-				}
+			p, err := ops.Pull(w, ready, delivery, now, func(s *wiki.Source) {
 				if _, person := styled(cmd.ErrOrStderr()); person {
 					fmt.Fprintf(cmd.ErrOrStderr(), "Pulling %s\n", visible(s.Name))
 				}
-				err := w.Deliver(s, c, delivery, now)
-				var needs *wiki.NeedsAgentError
-				if errors.As(err, &needs) {
-					waiting = append(waiting, pendingSource{s.Name, needs.Round})
-					continue
-				}
-				if err != nil {
-					failed.add(cmd, s, err)
-					continue
-				}
-				pulled = append(pulled, s.Name)
-				pulledSrcs = append(pulledSrcs, s)
-			}
+			}, func(s *wiki.Source, err error) { failed.add(cmd, s, err) })
 			if len(unapproved) > 0 {
 				fmt.Fprintf(cmd.ErrOrStderr(), "Skipped %s: %s\n", strings.Join(unapproved, ", "), unapprovedHint)
 			}
-			if len(pulled) > 0 {
-				_, committed, err := w.Commit("pull", strings.Join(pulled, ", "), pulledSrcs...)
-				if err != nil {
-					return err
-				}
-				if committed {
-					fmt.Fprintf(out, "Pulled %s\n", visibleList(pulled))
+			if err != nil {
+				return err
+			}
+			waiting := p.Waiting
+			if len(p.Names) > 0 {
+				if p.Committed {
+					fmt.Fprintf(out, "Pulled %s\n", visibleList(p.Names))
 				} else {
-					fmt.Fprintf(out, "Nothing new from %s\n", visibleList(pulled))
+					fmt.Fprintf(out, "Nothing new from %s\n", visibleList(p.Names))
 				}
 				if deliver {
-					if err := noteDelivered(pulled[0]); err != nil {
+					if err := ops.NoteDelivered(p.Names[0]); err != nil {
 						return err
 					}
 				}
@@ -589,7 +489,7 @@ prints another round of calls in the same form as --pending.`,
 			}
 			switch {
 			case len(waiting) > 0 && deliver:
-				return printCalls(out, waiting)
+				return ops.WriteCalls(out, waiting)
 			case len(waiting) == 1 && len(args) == 1:
 				// A source pulled by name may not be due, and --pending --due lists only what's due.
 				fmt.Fprintf(out, "1 source needs the agent (loremd pull --pending %q): %s\n", args[0], visible(waiting[0].Source))
@@ -651,74 +551,26 @@ func (f failures) err() error {
 
 // sourcesToPull is the source named in args, due or not, or else every source that's due.
 func sourcesToPull(cmd *cobra.Command, w *wiki.Wiki, args []string, now time.Time, failed *failures) ([]*wiki.Source, error) {
-	srcs, err := w.Sources()
-	if err != nil {
-		return nil, err
-	}
+	var name string
 	if len(args) == 1 {
-		s, err := findSource(srcs, args[0])
-		if err != nil {
-			return nil, err
-		}
-		srcs = []*wiki.Source{s}
+		name = args[0]
 	}
-	var due []*wiki.Source
-	for _, s := range srcs {
-		if s.Adopted() {
-			if len(args) == 1 {
-				fmt.Fprintf(cmd.ErrOrStderr(), "%s has no connector, so there's nothing to pull.\n", visible(s.Name))
-			}
-			continue
-		}
-		isDue, err := s.Due(now)
-		if err != nil {
-			failed.add(cmd, s, err)
-		} else if isDue || len(args) == 1 {
-			due = append(due, s)
-		}
+	due, adopted, err := ops.Due(w, name, now, func(s *wiki.Source, err error) { failed.add(cmd, s, err) })
+	if adopted != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "%s has no connector, so there's nothing to pull.\n", visible(adopted.Name))
 	}
-	return due, nil
+	return due, err
 }
 
-// pendingSource is a source waiting for the agent, as --pending prints it.
-type pendingSource struct {
-	Source string `json:"source"`
-	connector.Round
-}
-
-// printPending asks the connectors again which calls they need. The same target
-// and pull record give the same calls, so nothing pending is ever stored.
+// printPending prints the calls the agent must make for what args names.
 func printPending(cmd *cobra.Command, w *wiki.Wiki, args []string) error {
 	var failed failures
 	due, err := sourcesToPull(cmd, w, args, time.Now(), &failed)
 	if err != nil {
 		return err
 	}
-	waiting := []pendingSource{}
-	for _, s := range due {
-		if connector.BuiltIn(s.SourceKind) {
-			continue // never needs the agent, so don't pull it just to find out
-		}
-		c, err := connector.Get(s.SourceKind)
-		if err != nil {
-			failed.add(cmd, s, err)
-			continue
-		}
-		round, err := w.Pending(s, c)
-		if err != nil {
-			failed.add(cmd, s, err)
-		} else if round != nil {
-			waiting = append(waiting, pendingSource{s.Name, *round})
-		}
-	}
-	return errors.Join(printCalls(cmd.OutOrStdout(), waiting), failed.err())
-}
-
-func printCalls(out io.Writer, waiting []pendingSource) error {
-	enc := json.NewEncoder(out)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	return enc.Encode(waiting)
+	waiting := ops.Pending(w, due, func(s *wiki.Source, err error) { failed.add(cmd, s, err) })
+	return errors.Join(ops.WriteCalls(cmd.OutOrStdout(), waiting), failed.err())
 }
 
 func readDelivery(in io.Reader) (connector.Delivery, error) {
@@ -749,13 +601,4 @@ func visibleList(names []string) string {
 		shown[i] = visible(n)
 	}
 	return strings.Join(shown, ", ")
-}
-
-// findSource finds a source by name, ignoring case.
-func findSource(srcs []*wiki.Source, name string) (*wiki.Source, error) {
-	i := slices.IndexFunc(srcs, func(s *wiki.Source) bool { return strings.EqualFold(s.Name, name) })
-	if i < 0 {
-		return nil, fmt.Errorf("no source named %q", name)
-	}
-	return srcs[i], nil
 }

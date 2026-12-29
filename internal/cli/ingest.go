@@ -3,8 +3,8 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"github.com/linaking/loremd/v2/internal/ops"
 	"io"
-	"path/filepath"
 	"strings"
 
 	"github.com/linaking/loremd/v2/internal/wiki"
@@ -118,69 +118,20 @@ func printPlan(out io.Writer, w *wiki.Wiki) error {
 	return err
 }
 
-// openIngest adopts what was dropped into raw/, records the next batch in the lock
-// and prints it. It returns false when nothing is pending. The caller holds the lock.
+// openIngest opens the next ingest session and prints it to out. It returns false
+// when nothing is pending. The caller holds the lock.
 func openIngest(out, notes io.Writer, w *wiki.Wiki, from string) (bool, error) {
-	// A bad --from fails here, before anything is moved.
-	if _, err := w.NextBatch(from); err != nil {
-		return false, err
-	}
-	adopted, err := w.Adopt()
-	if err != nil {
-		return false, err
-	}
-	for _, s := range adopted {
+	in, err := ops.OpenIngest(w, from)
+	for _, s := range in.Adopted {
 		fmt.Fprintf(notes, "Added %s from a file in raw/, now in %s\n", visible(s.Name), visible(s.Raw))
 	}
-	next, err := w.NextBatch(from)
 	if err != nil {
 		return false, err
 	}
-	if len(next.Items) == 0 {
+	if in.Doc == "" {
 		_, err := fmt.Fprintln(out, "Nothing is pending.")
 		return false, err
 	}
-	doc, err := ingestDocument(w, next.Items)
-	if err != nil {
-		return false, err
-	}
-	var names []string
-	for _, b := range next.Batches {
-		names = append(names, b.Source)
-	}
-	if err := w.OpenSession(strings.Join(names, ", "), next.Batches); err != nil {
-		return false, err
-	}
-	_, err = io.WriteString(out, doc)
+	_, err = io.WriteString(out, in.Doc)
 	return true, err
-}
-
-// ingestDocument is the document an ingest session gives the agent, with the batch as its input.
-func ingestDocument(w *wiki.Wiki, items []wiki.Item) (string, error) {
-	var b strings.Builder
-	fmt.Fprintf(&b, "# Batch\n\nThe wiki is at %s\n", visible(w.Root))
-	for _, it := range items {
-		page, err := filepath.Rel(w.Root, it.Source.Path)
-		if err != nil {
-			return "", err
-		}
-		mark := "shipped"
-		if it.Source.Proposed {
-			mark = "proposed"
-		}
-		fmt.Fprintf(&b, "\n## %s\n\n- Source: %s (%s), summary page %s\n- Status: %s\n",
-			visible(it.Path), visible(w.Link(it.Source.Name)), mark, visible(filepath.ToSlash(page)), it.Status)
-		switch {
-		case it.Status == "deleted":
-			continue
-		case it.Parts > 0 && it.Part < it.Parts:
-			fmt.Fprintf(&b, "- Part %d of %d: later sessions bring the rest, so don't finish the summary page yet\n", it.Part, it.Parts)
-		case it.Parts > 0:
-			fmt.Fprintf(&b, "- Part %d of %d, the last: finish the summary page in this session\n", it.Part, it.Parts)
-		}
-		// A path, never the text: a shell tool cuts long output, and the agent's file
-		// tool keeps raw text apart from these instructions.
-		fmt.Fprintf(&b, "- Read: lines %d-%d of %s\n", it.Line, it.End, visible(filepath.Join(w.Root, filepath.FromSlash(it.Path))))
-	}
-	return agentDocument(w, b.String(), ingestDoc)
 }
