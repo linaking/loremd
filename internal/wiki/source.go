@@ -31,10 +31,10 @@ type Source struct {
 	// Description is the summary page's one line. Ingest writes it, except for an index.
 	Description string `yaml:"description,omitempty"`
 	// SourceKind names the connector that pulls the source.
-	SourceKind string `yaml:"connector"`
-	Target     string `yaml:"target"`
+	SourceKind string `yaml:"connector,omitempty"`
+	Target     string `yaml:"target,omitempty"`
 	// Interval is "once" for a one-off source, else days or weeks: "7d", "4w".
-	Interval string `yaml:"interval"`
+	Interval string `yaml:"interval,omitempty"`
 	Proposed bool   `yaml:"proposed"`
 	// Index marks a link index, such as an llms.txt: pulled, never ingested (ADR 0013).
 	Index bool   `yaml:"index,omitempty"`
@@ -45,6 +45,8 @@ type Source struct {
 	// PullRecord is the connector's opaque JSON, stored byte for byte.
 	PullRecord string            `yaml:"pull_record,omitempty"`
 	Ingested   map[string]string `yaml:"ingested"`
+	// dropped maps each raw file of a source not yet adopted to where it lies now.
+	dropped map[string]string
 }
 
 // SummaryPageKind is the built-in page kind that registers a source.

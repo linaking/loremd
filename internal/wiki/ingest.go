@@ -48,6 +48,7 @@ type rawFile struct {
 	state string // its entry in the ingested map, "" for none
 	size  int64
 	lines int
+	at    string // wiki-relative, where its content lies now
 }
 
 func (f rawFile) pending() bool { return f.hash == "" || f.state != f.hash }
@@ -58,6 +59,17 @@ func (f rawFile) pending() bool { return f.hash == "" || f.state != f.hash }
 func (w *Wiki) rawFiles(s *Source) ([]rawFile, error) {
 	if s.Raw == "" {
 		return nil, nil // a summary page written by hand, with nothing to pull
+	}
+	if s.dropped != nil {
+		var files []rawFile
+		for _, name := range slices.Sorted(maps.Keys(s.dropped)) {
+			f, err := w.readRaw(name, s.dropped[name], "")
+			if err != nil {
+				return nil, err
+			}
+			files = append(files, f)
+		}
+		return files, nil
 	}
 	dir, err := w.rawDir(s)
 	if err != nil {
@@ -81,15 +93,11 @@ func (w *Wiki) rawFiles(s *Source) ([]rawFile, error) {
 		if !tracked[name] {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name)))
+		f, err := w.readRaw(name, s.Raw+"/"+name, s.Ingested[name])
 		if err != nil {
 			return nil, err
 		}
-		sum := sha256.Sum256(b)
-		files = append(files, rawFile{
-			path: name, hash: hex.EncodeToString(sum[:])[:12], state: s.Ingested[name],
-			size: int64(len(b)), lines: len(bytes.Split(bytes.TrimSuffix(b, []byte("\n")), []byte("\n"))),
-		})
+		files = append(files, f)
 		delete(gone, name)
 	}
 	for name, state := range gone {
@@ -97,6 +105,18 @@ func (w *Wiki) rawFiles(s *Source) ([]rawFile, error) {
 	}
 	slices.SortFunc(files, func(a, b rawFile) int { return strings.Compare(a.path, b.path) })
 	return files, nil
+}
+
+func (w *Wiki) readRaw(name, at, state string) (rawFile, error) {
+	b, err := os.ReadFile(filepath.Join(w.Root, filepath.FromSlash(at)))
+	if err != nil {
+		return rawFile{}, err
+	}
+	sum := sha256.Sum256(b)
+	return rawFile{
+		path: name, hash: hex.EncodeToString(sum[:])[:12], state: state, at: at,
+		size: int64(len(b)), lines: len(bytes.Split(bytes.TrimSuffix(b, []byte("\n")), []byte("\n"))),
+	}, nil
 }
 
 // PlannedBatch is what one ingest session covers. Batches holds its files by source.
@@ -131,6 +151,13 @@ func (w *Wiki) Plan(from string) ([]PlannedBatch, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Dropped files are planned under the sources Adopt will give them.
+	dropped, err := w.Dropped()
+	if err != nil {
+		return nil, err
+	}
+	srcs = append(srcs, dropped...)
+	slices.SortFunc(srcs, func(a, b *Source) int { return compareNames(a.Name, b.Name) })
 	name, path, hasPath := strings.Cut(from, ":") // a source name has no ':'
 	if from != "" {
 		i := slices.IndexFunc(srcs, func(s *Source) bool { return strings.EqualFold(s.Name, name) })
@@ -192,7 +219,7 @@ func (w *Wiki) Plan(from string) ([]PlannedBatch, error) {
 				it.Status = "new"
 			}
 			if f.size > split {
-				content, err := os.ReadFile(filepath.Join(w.Root, filepath.FromSlash(it.Path)))
+				content, err := os.ReadFile(filepath.Join(w.Root, filepath.FromSlash(f.at)))
 				if err != nil {
 					return nil, err
 				}
@@ -332,18 +359,26 @@ func (w *Wiki) MarkIngested(batches []Batch) (undo func() error, err error) {
 	return undo, nil
 }
 
-// CheckRaw fails if anything under raw/ differs from the last commit. A pull
-// commits what it writes, so such a change came from somewhere else.
-func (w *Wiki) CheckRaw() error {
+// CheckRaw fails if anything under raw/ differs from the last commit. A pull or
+// an adoption commits what it writes, so such a change came from somewhere else.
+func (w *Wiki) CheckRaw() error { return w.checkRaw(nil) }
+
+// checkRaw is CheckRaw, allowing the paths in except.
+func (w *Wiki) checkRaw(except []string) error {
 	status, err := w.status("raw")
 	if err != nil || status == "" {
 		return err
 	}
 	var paths []string
 	for _, entry := range strings.Split(strings.TrimSuffix(status, "\x00"), "\x00") {
-		paths = append(paths, fmt.Sprintf("  %q", entry[min(3, len(entry)):]))
+		if path := entry[min(3, len(entry)):]; !slices.Contains(except, path) {
+			paths = append(paths, fmt.Sprintf("  %q", path))
+		}
 	}
-	return fmt.Errorf("raw sources changed without a pull; restore them with git, or run loremd pull <source> again if a pull was interrupted:\n%s", strings.Join(paths, "\n"))
+	if len(paths) == 0 {
+		return nil
+	}
+	return fmt.Errorf("raw sources changed without a pull; restore them with git, or run loremd pull <source> again if a pull was interrupted. A new file or folder put in raw/ is added by loremd ingest:\n%s", strings.Join(paths, "\n"))
 }
 
 // rawCitation checks the raw file and line a footnote cites in s. It returns

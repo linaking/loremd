@@ -23,6 +23,10 @@ The agent edits the wiki's pages, then the session closes: loremd lints and comm
 When loremd runs the agent, it closes the session itself. In print mode the agent runs
 loremd commit. An open session holds the wiki's lock. loremd commit --abort abandons it.
 
+A new file or folder saved in raw/ becomes a source first: it's moved to its own
+raw folder, gets a summary page and is committed. Each top-level entry is one source.
+It must hold only UTF-8 text files; dotfiles and ignored files are left alone.
+
 --plan lists the pending batches without opening a session. --from starts the batch at
 a source's first pending file, or at one of its raw files, instead of the first one.` + agentHelp,
 		Args: cobra.NoArgs,
@@ -44,7 +48,7 @@ a source's first pending file, or at one of its raw files, instead of the first 
 				return err
 			}
 			var doc strings.Builder
-			opened, err := openIngest(&doc, w, from)
+			opened, err := openIngest(&doc, cmd.ErrOrStderr(), w, from)
 			if err == nil && (!opened || command == "") {
 				_, err = io.WriteString(cmd.OutOrStdout(), doc.String())
 			}
@@ -114,11 +118,19 @@ func printPlan(out io.Writer, w *wiki.Wiki) error {
 	return err
 }
 
-// openIngest records the next batch in the lock and prints it. It returns false
-// when nothing is pending. The caller holds the lock.
-func openIngest(out io.Writer, w *wiki.Wiki, from string) (bool, error) {
-	if err := w.CheckRaw(); err != nil {
+// openIngest adopts what was dropped into raw/, records the next batch in the lock
+// and prints it. It returns false when nothing is pending. The caller holds the lock.
+func openIngest(out, notes io.Writer, w *wiki.Wiki, from string) (bool, error) {
+	// A bad --from fails here, before anything is moved.
+	if _, err := w.NextBatch(from); err != nil {
 		return false, err
+	}
+	adopted, err := w.Adopt()
+	if err != nil {
+		return false, err
+	}
+	for _, s := range adopted {
+		fmt.Fprintf(notes, "Added %s from a file in raw/, now in %s\n", visible(s.Name), visible(s.Raw))
 	}
 	next, err := w.NextBatch(from)
 	if err != nil {

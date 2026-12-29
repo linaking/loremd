@@ -39,7 +39,11 @@ func sourcesCmd() *cobra.Command {
 				if pulled == "" {
 					pulled = "never"
 				}
-				rows = append(rows, []string{visible(s.Name), visible(s.SourceKind), visible(s.Target), visible(s.Interval), state, visible(pulled)})
+				kind, target, interval := s.SourceKind, s.Target, s.Interval
+				if s.Adopted() {
+					kind, target, interval, pulled = "-", "-", "-", "-"
+				}
+				rows = append(rows, []string{visible(s.Name), visible(kind), visible(target), visible(interval), state, visible(pulled)})
 			}
 			out := cmd.OutOrStdout()
 			if width, ok := styled(out); ok {
@@ -131,6 +135,9 @@ func sourcesEditCmd() *cobra.Command {
 					return err
 				}
 			}
+			if s.Adopted() && (every != "" || target != "") {
+				return fmt.Errorf("%s has no connector, so only --proposed and --shipped apply", s.Name)
+			}
 			if err := s.Edit(every, target, mark); err != nil {
 				return err
 			}
@@ -160,6 +167,14 @@ func askEdit(s *wiki.Source, every, target *string) (*bool, error) {
 	mark := "Mark it proposed"
 	if s.Proposed {
 		mark = "Mark it shipped, so every file is ingested again"
+	}
+	if s.Adopted() {
+		ok, err := askConfirm(mark + "?")
+		if err != nil || !ok {
+			return nil, err
+		}
+		proposed := !s.Proposed
+		return &proposed, nil
 	}
 	var change string
 	unless := func(c string) func() bool { return func() bool { return change != c } }
