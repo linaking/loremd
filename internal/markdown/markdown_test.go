@@ -1,4 +1,4 @@
-package cli
+package markdown
 
 import (
 	"strings"
@@ -11,7 +11,7 @@ import (
 func TestListCitations(t *testing.T) {
 	in := "One.[^b][^a] `x[^a]` [^none]\n\n```\n[^a]: code\n```\n\n[^a]: Source: [A](a.md)\n\n[^b]: Stated by Ada,\n    2026-12-18"
 	want := "One.¹ ² `x[^a]` [^none]\n\n```\n[^a]: code\n```\n\n## Citations\n\n1. Stated by Ada, 2026-12-18\n2. Source: [A](a.md)\n"
-	if got := listCitations(in); got != want {
+	if got := ListCitations(in); got != want {
 		t.Errorf("got %q\nwant %q", got, want)
 	}
 }
@@ -24,14 +24,14 @@ func TestRenderedMarkdownSendsNoControlSequences(t *testing.T) {
 			in.WriteString(strings.ReplaceAll(f, "%", s) + "\n\n")
 		}
 	}
-	out, err := renderMarkdown(in.String(), 80)
+	out, err := Render(in.String(), 80)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(out, "\x1b[8m") || strings.ContainsFunc(ansi.Strip(out), func(r rune) bool { return unicode.IsControl(r) && r != '\n' }) {
 		t.Errorf("%q", out)
 	}
-	out, err = renderMarkdown("a & b, [q](https://a.b/?x=1&y=2)", 80)
+	out, err = Render("a & b, [q](https://a.b/?x=1&y=2)", 80)
 	if got := ansi.Strip(out); err != nil || !strings.Contains(got, "a & b") || !strings.Contains(got, "?x=1&y=2") {
 		t.Errorf("ampersands: %v %q", err, got)
 	}

@@ -111,6 +111,36 @@ func TestAddAtSilentTerminal(t *testing.T) {
 	}
 }
 
+// TestAppOpensOnlyForAPerson runs loremd with no arguments at a terminal. An
+// agent's terminal, a screen reader and a dumb one get the help instead.
+func TestAppOpensOnlyForAPerson(t *testing.T) {
+	env(t)
+	t.Setenv("CLAUDECODE", "")
+	t.Setenv("LOREMD_AGENT", "")
+	t.Setenv("ACCESSIBLE", "")
+	dir := newWiki(t, "w")
+
+	screen, answer, wait := startCLI(t, "--wiki", dir)
+	answer("Pick a page", "q")
+	wait()
+	if strings.Contains(screen(), "Usage:") {
+		t.Errorf("printed help instead of opening the app:\n%q", screen())
+	}
+
+	for _, v := range []string{"CLAUDECODE", "LOREMD_AGENT", "ACCESSIBLE"} {
+		t.Setenv(v, "1")
+		screen, _, wait := startCLI(t, "--wiki", dir)
+		wait()
+		if s := screen(); !strings.Contains(s, "Usage:") || strings.Contains(s, "Pick a page") {
+			t.Errorf("with %s set:\n%q", v, s)
+		}
+		t.Setenv(v, "")
+	}
+	if out := mustRun(t, "--wiki", dir); !strings.Contains(out, "Usage:") {
+		t.Errorf("through a pipe: %q", out)
+	}
+}
+
 // TestAddSaysWhyANameWontDo types an invalid name, then a taken one, at the
 // summary page name prompt, and checks each gets its own reason (#39).
 func TestAddSaysWhyANameWontDo(t *testing.T) {

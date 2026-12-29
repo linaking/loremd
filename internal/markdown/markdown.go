@@ -1,4 +1,5 @@
-package cli
+// Package markdown styles Markdown for a terminal, for the commands and the app.
+package markdown
 
 import (
 	"fmt"
@@ -8,28 +9,46 @@ import (
 
 	"charm.land/glamour/v2"
 	gansi "charm.land/glamour/v2/ansi"
+	"github.com/linaking/loremd/v2/internal/ops"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/text"
 )
 
-// renderMarkdown styles md for a terminal width columns wide.
-func renderMarkdown(md string, width int) (string, error) {
-	r, err := glamour.NewTermRenderer(glamour.WithStyles(markdownStyle), glamour.WithWordWrap(width))
+// Render styles md for a terminal width columns wide.
+func Render(md string, width int) (string, error) {
+	out, err := Glamour(ListCitations(ops.Printable(md)), width)
+	return strings.Trim(out, "\n"), err
+}
+
+// Glamour renders md, which must hold no control characters, with the shared style.
+func Glamour(md string, width int, options ...glamour.TermRendererOption) (string, error) {
+	options = append([]glamour.TermRendererOption{glamour.WithStyles(style), glamour.WithWordWrap(width)}, options...)
+	r, err := glamour.NewTermRenderer(options...)
 	if err != nil {
 		return "", err
 	}
 	// glamour decodes entities, so "&#27;" would reach the terminal as an escape.
 	// It never sees an "&": each one is hidden in a private-use rune until after.
 	const amp = "\ue000"
-	out, err := r.Render(strings.ReplaceAll(listCitations(printable(md)), "&", amp))
+	// It also unescapes backslashes in code, which would spoil math and diagrams.
+	const backslash = "\ue001"
+	src := []byte(strings.ReplaceAll(md, "&", amp))
+	code := CodeRanges(src)
+	for _, c := range code {
+		for i := c.Start; i < c.Stop; i++ {
+			if src[i] == '\\' {
+				src[i] = 0
+			}
+		}
+	}
+	out, err := r.Render(strings.ReplaceAll(string(src), "\x00", backslash))
 	if err != nil {
 		return "", err
 	}
 	// A link's URL comes back percent-encoded.
-	out = strings.NewReplacer(amp, "&", "%EE%80%80", "&").Replace(out)
-	return strings.Trim(out, "\n"), nil
+	return strings.NewReplacer(amp, "&", "%EE%80%80", "&", backslash, `\`).Replace(out), nil
 }
 
 var (
@@ -37,10 +56,10 @@ var (
 	noteDefRE = regexp.MustCompile(`^ {0,3}\[\^([^\]\s]+)\]:\s*(.*)$`)
 )
 
-// listCitations rewrites footnotes, which glamour doesn't parse (charmbracelet/glamour#547),
+// ListCitations rewrites footnotes, which glamour doesn't parse (charmbracelet/glamour#547),
 // as superscript numbers and a list of citations. Code is left alone.
-func listCitations(md string) string {
-	code := codeRanges([]byte(md))
+func ListCitations(md string) string {
+	code := CodeRanges([]byte(md))
 	inCode := func(i int) bool {
 		for _, c := range code {
 			if i >= c.Start && i < c.Stop {
@@ -129,8 +148,8 @@ func superscript(n int) string {
 	return b.String()
 }
 
-// codeRanges are the byte ranges of md's code blocks and code spans, as glamour parses them.
-func codeRanges(md []byte) []text.Segment {
+// CodeRanges are the byte ranges of md's code blocks and code spans, as glamour parses them.
+func CodeRanges(md []byte) []text.Segment {
 	var code []text.Segment
 	doc := goldmark.New(goldmark.WithExtensions(extension.GFM, extension.DefinitionList)).Parser().Parse(text.NewReader(md))
 	ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
@@ -154,8 +173,8 @@ func codeRanges(md []byte) []text.Segment {
 	return code
 }
 
-// markdownStyle keeps to the 16 ANSI colors, like the shared styles (ADR 0003).
-var markdownStyle = func() gansi.StyleConfig {
+// style keeps to the 16 ANSI colors, like the shared styles (ADR 0003).
+var style = func() gansi.StyleConfig {
 	on, two := true, uint(2)
 	color := func(c string) gansi.StylePrimitive { return gansi.StylePrimitive{Color: &c} }
 	bold := gansi.StylePrimitive{Bold: &on}

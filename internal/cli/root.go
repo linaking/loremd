@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/linaking/loremd/v2/internal/ops"
+	"github.com/linaking/loremd/v2/internal/tui"
 	"log/slog"
 	"path/filepath"
 	"runtime/debug"
@@ -35,6 +36,8 @@ func NewRoot() *cobra.Command {
 		Short:        "An LLM-written wiki of your domain, where every claim cites its source",
 		SilenceUsage: true,
 		Version:      versionString(),
+		Args:         cobra.NoArgs,
+		RunE:         runApp,
 	}
 	root.SetVersionTemplate("loremd {{.Version}}\n")
 	root.PersistentFlags().String("wiki", "", "wiki to act on, by name or path")
@@ -48,6 +51,28 @@ func NewRoot() *cobra.Command {
 	}
 	root.AddCommand(initCmd(), addCmd(), pullCmd(), ingestCmd(), queryCmd(), fetchCmd(), fileCmd(), stateCmd(), sourcesCmd(), renameCmd(), connectorsCmd(), schemaCmd(), wikiCmd(), lintCmd(), commitCmd(), todoCmd(), skillCmd())
 	return root
+}
+
+// runApp opens the terminal app for a person at a terminal (ADR 0017). Anyone
+// else gets the help that loremd alone has always printed.
+func runApp(cmd *cobra.Command, args []string) error {
+	if !person() || accessible() {
+		return cmd.Help()
+	}
+	w, err := resolve(cmd)
+	if err != nil {
+		return err
+	}
+	name := filepath.Base(w.Root)
+	if uc, err := wiki.LoadUserConfig(); err == nil {
+		for n := range uc.Wikis {
+			if named, err := uc.Open(n); err == nil && named.Root == w.Root {
+				name = n
+				break
+			}
+		}
+	}
+	return tui.Run(w, name)
 }
 
 // resolve finds the wiki a command acts on. At a terminal, when nothing

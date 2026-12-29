@@ -187,6 +187,16 @@ func ask(s *Source, c connector.Connector, d connector.Delivery, dir string) (co
 // Deliver is Pull with the results of the calls the agent made. The connector may
 // answer with another round of calls, which is a *NeedsAgentError again.
 func (w *Wiki) Deliver(s *Source, c connector.Connector, d connector.Delivery, today time.Time) error {
+	err := w.deliver(s, c, d, today)
+	var needs *NeedsAgentError
+	var unapproved *UnapprovedError
+	if !errors.As(err, &needs) && !errors.As(err, &unapproved) {
+		w.markFailed(s, err != nil)
+	}
+	return err
+}
+
+func (w *Wiki) deliver(s *Source, c connector.Connector, d connector.Delivery, today time.Time) error {
 	if ok, err := w.Approved(s); err != nil {
 		return err
 	} else if !ok {

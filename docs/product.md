@@ -71,6 +71,7 @@ One deliberate difference: Karpathy keeps the schema in an agent instruction fil
 10. **Set the schema** for a wiki: its page kinds, and its rules in plain language. For example: "cite a ticket key for any claim about an internal system", or "a glossary source becomes one page". The schema belongs to each wiki and applies to every action on it, wherever it runs.
 11. **Lint** the wiki. Checks that need no LLM run deterministically: uncited claims, proposed claims written as existing, orphan pages, broken links and missing parents. An LLM health check finds contradictions, stale claims and missing cross-references.
 12. **Read and reorganize** the wiki as plain files in Obsidian or any editor. `index.md` lists every page with a one-line summary, grouped by kind. Every page is in `pages/`, so changing where one sits in the hierarchy never moves a file or breaks a link.
+13. **Read in the terminal app.** `loremd` on its own opens it for a person at a terminal. It shows the pages by kind or by parent, each page rendered, and beside each claim the proof: the cited source and raw lines, or who stated it. It follows links, goes back and forward, and shows a page's outline and backlinks. It changes nothing. The long-term goal is to manage and interact with wikis there too, well enough that nobody needs the raw CLI, Obsidian or another Markdown viewer.
 
 ## Product principles
 
@@ -113,7 +114,6 @@ One deliberate difference: Karpathy keeps the schema in an agent instruction fil
 - **Semantic or vector search.**
 - **Agents other than Claude Code.** The design must leave room for them.
 - **Running actions from inside Obsidian.** Planned for later.
-- **A full terminal UI.** A long-term goal: manage, read and interact with wikis well enough that nobody needs the raw CLI, Obsidian or another Markdown viewer.
 - **Tracking what the wiki doesn't know.** When it can't answer, the answer says so.
 - **Access control or approval inside loremd.** The git host decides who may change a wiki. (Approving a command, local-file, local git, Graphify or url source to run on your own machine is a safety check, not access control.)
 - **Schema shared across wikis.** For example, rules supplied by an extension. This may come later; for now, each wiki holds its own schema.
