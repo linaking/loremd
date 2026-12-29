@@ -92,7 +92,7 @@ func wikiCmd() *cobra.Command {
 				return err
 			}
 			name, err := arg(args, 0, "the wiki's name", func() (string, error) {
-				abs, _ := filepath.Abs(path)
+				abs, _ := wiki.Abs(path)
 				return askString("Name for this wiki", filepath.Base(abs))
 			})
 			if err != nil {

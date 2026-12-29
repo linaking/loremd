@@ -115,7 +115,7 @@ func initCmd() *cobra.Command {
 			default:
 				return missing("the wiki's directory")
 			}
-			abs, err := filepath.Abs(dir)
+			abs, err := wiki.Abs(dir)
 			if err != nil {
 				return err
 			}
