@@ -57,7 +57,8 @@ const (
 
 type keys struct {
 	Up, Down, Left, Right, PageUp, PageDown, NextLink, PrevLink, Follow, Back, Forward,
-	Tree, Proof, Page, Outline, Backlinks, Order, Open, Help, Quit key.Binding
+	Tree, Proof, Page, Outline, Backlinks, Order, Open, Help, Quit,
+	Read, Files, Find, Filter, Diff, Copy key.Binding
 }
 
 func bind(help, desc string, ks ...string) key.Binding {
@@ -85,10 +86,16 @@ var keymap = keys{
 	Open:      bind("O", "open outside", "O"),
 	Help:      bind("?", "all keys", "?"),
 	Quit:      bind("q", "quit", "q", "ctrl+c"),
+	Read:      bind("1", "Read screen", "1"),
+	Files:     bind("2", "Files screen", "2"),
+	Find:      bind("ctrl+k", "find anything", "ctrl+k"),
+	Filter:    bind("/", "filter files", "/"),
+	Diff:      bind("v", "diff or content", "v"),
+	Copy:      bind("y", "copy path", "y"),
 }
 
 func (k keys) ShortHelp() []key.Binding {
-	return []key.Binding{k.Up, k.Down, k.NextLink, k.Follow, k.Tree, k.Proof, k.Help, k.Quit}
+	return []key.Binding{k.Up, k.Down, k.NextLink, k.Follow, k.Tree, k.Proof, k.Find, k.Help, k.Quit}
 }
 
 func (k keys) FullHelp() [][]key.Binding {
@@ -97,6 +104,7 @@ func (k keys) FullHelp() [][]key.Binding {
 		{k.Right, k.NextLink, k.PrevLink, k.Follow, k.Back},
 		{k.Forward, k.Outline, k.Backlinks, k.Open, k.Order},
 		{k.Tree, k.Proof, k.Page, k.Help, k.Quit},
+		{k.Read, k.Files, k.Find},
 	}
 }
 
@@ -141,6 +149,9 @@ type model struct {
 	x         int // how far wide lines are scrolled sideways
 
 	back, forward []place
+	screen        int
+	files         *files  // nil until the Files screen is first opened
+	finder        *finder // nil unless finding
 	// open opens a URL or file in the desktop's app for it.
 	open func(string) error
 }
@@ -293,8 +304,16 @@ func (m *model) buildTree() {
 			root.Child(n)
 		}
 	}
-	m.tree = tree.New(root, treeWidth, max(m.bodyHeight(), 1))
-	m.tree.SetShowHelp(false)
+	m.tree = newTree(root, treeWidth, max(m.bodyHeight(), 1))
+	if m.page != nil {
+		m.reveal(m.page.Name)
+	}
+}
+
+// newTree styles a tree the way the app's trees look.
+func newTree(root *tree.Node, width, height int) tree.Model {
+	t := tree.New(root, width, height)
+	t.SetShowHelp(false)
 	styles := tree.DefaultDarkStyles()
 	styles.RootNodeStyle = bold
 	styles.ParentNodeStyle = lipgloss.NewStyle()
@@ -304,10 +323,8 @@ func (m *model) buildTree() {
 	styles.IndenterStyle = faint.PaddingRight(1)
 	styles.CursorStyle = cursor.PaddingRight(1)
 	styles.OpenIndicatorStyle = faint.PaddingRight(1)
-	m.tree.SetStyles(styles)
-	if m.page != nil {
-		m.reveal(m.page.Name)
-	}
+	t.SetStyles(styles)
+	return t
 }
 
 // reveal puts the tree's cursor on a page.
@@ -375,6 +392,9 @@ func (m *model) step(from, to *[]place) {
 
 func (m *model) footer() string {
 	m.help.SetWidth(m.width)
+	if m.screen == screenFiles {
+		return m.help.View(filesKeys{})
+	}
 	return m.help.View(keymap)
 }
 
@@ -421,6 +441,7 @@ func (m *model) layout() {
 	m.proof.SetHeight(h)
 	m.view.SetWidth(m.pageWidth())
 	m.view.SetHeight(max(pageH, 1))
+	m.layoutFiles()
 	if m.page == nil {
 		return
 	}
@@ -774,16 +795,52 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.layout()
 		m.scrollToClaim()
 	case tea.KeyPressMsg:
-		if key.Matches(msg, keymap.Quit) {
+		// While a text field has focus, letters are text.
+		if msg.String() == "ctrl+c" || key.Matches(msg, keymap.Quit) && !m.typing() {
 			return m, tea.Quit
 		}
 		m.status = ""
-		m.press(msg)
+		return m, m.press(msg)
+	case tea.PasteMsg:
+		return m, m.paste(msg)
 	}
 	return m, nil
 }
 
-func (m *model) press(msg tea.KeyPressMsg) {
+func (m *model) typing() bool {
+	return m.finder != nil || m.screen == screenFiles && m.files.filter.Focused()
+}
+
+func (m *model) press(msg tea.KeyPressMsg) tea.Cmd {
+	is := func(b key.Binding) bool { return key.Matches(msg, b) }
+	switch {
+	case m.finder != nil:
+		return m.pressFinder(msg)
+	case is(keymap.Find):
+		return m.openFinder()
+	case m.screen == screenFiles && m.files.filter.Focused():
+		return m.pressFilter(msg)
+	case is(keymap.Read):
+		m.switchTo(screenRead)
+		return nil
+	case is(keymap.Files):
+		m.switchTo(screenFiles)
+		return nil
+	case is(keymap.Help):
+		m.help.ShowAll = !m.help.ShowAll
+		m.layout()
+		if m.help.ShowAll {
+			m.status = fmt.Sprintf("%s proposed · %s pending · %s last pull failed", proposedMark, pendingMark, failedMark)
+		}
+		return nil
+	case m.screen == screenFiles:
+		return m.pressFiles(msg)
+	}
+	m.pressRead(msg)
+	return nil
+}
+
+func (m *model) pressRead(msg tea.KeyPressMsg) {
 	is := func(b key.Binding) bool { return key.Matches(msg, b) }
 	if o := m.over; o != nil {
 		switch {
@@ -799,12 +856,6 @@ func (m *model) press(msg tea.KeyPressMsg) {
 		return
 	}
 	switch {
-	case is(keymap.Help):
-		m.help.ShowAll = !m.help.ShowAll
-		m.layout()
-		if m.help.ShowAll {
-			m.status = fmt.Sprintf("%s proposed · %s pending · %s last pull failed", proposedMark, pendingMark, failedMark)
-		}
 	case is(keymap.Page):
 		if m.page != nil {
 			m.focus = focusPage
@@ -954,9 +1005,21 @@ func (m *model) content() string {
 		return ""
 	}
 	h := m.bodyHeight()
-	header := active.Render("Read") + "  " + bold.Render(m.name)
+	var header string
+	for i, name := range []string{"1 Read", "2 Files"} {
+		if i == m.screen {
+			header += active.Render(name)
+		} else {
+			header += faint.Render(" " + name + " ")
+		}
+	}
+	header += "  " + bold.Render(m.name)
 	var body string
 	switch {
+	case m.finder != nil:
+		body = m.finderView(h)
+	case m.screen == screenFiles:
+		body = m.filesView(h)
 	case !m.narrow():
 		sep := faint.Render(strings.TrimSuffix(strings.Repeat("│\n", h), "\n"))
 		body = lipgloss.JoinHorizontal(lipgloss.Top, pane(m.tree.View(), treeWidth, h), sep,
