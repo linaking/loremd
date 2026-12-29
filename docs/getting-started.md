@@ -153,6 +153,6 @@ Some connectors reach their source through an MCP server, which only the agent c
 
 `rename` takes a page's name, such as `ent-Payments`, and its new title. It updates links, `parent` fields and citations, moves a source's raw folder without pulling again, and commits once. Commit your own edits first: it refuses to run while there are any.
 
-At a terminal, loremd asks for whatever you leave out. The keys are shown under each question: `shift+tab` goes back in `add`, and `/` filters a list. Set `ACCESSIBLE=1` for plain-text prompts that work with a screen reader; those can't go back, and take a claim as one line.
+At a terminal, loremd asks for whatever you leave out. `add`, `pull`, `rename`, `sources edit` and `sources remove` open the terminal app to do it. The keys are shown on screen: `shift+tab` goes back in `add`, and `/` filters a list. Set `ACCESSIBLE=1` for plain-text prompts that work with a screen reader; those can't go back, and take a claim as one line.
 
 A source that runs a command or copies local files runs only after you approve it in a terminal. Claude can add one, but only you can approve it.

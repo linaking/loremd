@@ -56,13 +56,21 @@ func NewRoot() *cobra.Command {
 // runApp opens the terminal app for a person at a terminal (ADR 0017). Anyone
 // else gets the help that loremd alone has always printed.
 func runApp(cmd *cobra.Command, args []string) error {
-	if !person() || accessible() {
+	if !appCanOpen() {
 		return cmd.Help()
 	}
 	w, err := resolve(cmd)
 	if err != nil {
 		return err
 	}
+	return openApp(cmd, w, tui.Start{})
+}
+
+// appCanOpen reports whether a command may open the terminal app: for a person, and
+// not one who asked for plain prompts (ADR 0017).
+func appCanOpen() bool { return person() && !accessible() }
+
+func openApp(cmd *cobra.Command, w *wiki.Wiki, start tui.Start) error {
 	name := filepath.Base(w.Root)
 	if uc, err := wiki.LoadUserConfig(); err == nil {
 		for n := range uc.Wikis {
@@ -72,7 +80,7 @@ func runApp(cmd *cobra.Command, args []string) error {
 			}
 		}
 	}
-	return tui.Run(w, name)
+	return tui.Run(w, name, appCommands(cmd, w), start)
 }
 
 // resolve finds the wiki a command acts on. At a terminal, when nothing

@@ -61,7 +61,7 @@ type keys struct {
 	Up, Down, Left, Right, PageUp, PageDown, NextLink, PrevLink, Follow, Back, Forward,
 	Tree, Proof, Page, Outline, Backlinks, Order, Open, Help, Quit,
 	Read, Files, Sources, Find, Filter, Diff, Copy,
-	PullDue, PullOne, Remove key.Binding
+	PullDue, PullOne, Remove, Add, Edit, Rename key.Binding
 }
 
 func bind(help, desc string, ks ...string) key.Binding {
@@ -95,6 +95,9 @@ var keymap = keys{
 	PullDue:   bind("P", "pull due", "P"),
 	PullOne:   bind("p", "pull this one", "p"),
 	Remove:    bind("x", "remove", "x"),
+	Add:       bind("a", "add a source", "a"),
+	Edit:      bind("e", "edit source", "e"),
+	Rename:    bind("r", "rename", "r"),
 	Find:      bind("ctrl+k", "find anything", "ctrl+k"),
 	Filter:    bind("/", "filter files", "/"),
 	Diff:      bind("v", "diff or content", "v"),
@@ -111,7 +114,7 @@ func (k keys) FullHelp() [][]key.Binding {
 		{k.Right, k.NextLink, k.PrevLink, k.Follow, k.Back},
 		{k.Forward, k.Outline, k.Backlinks, k.Open, k.Order},
 		{k.Tree, k.Proof, k.Page, k.Help, k.Quit},
-		{k.Read, k.Files, k.Sources, k.Find},
+		{k.Read, k.Files, k.Sources, k.Find, k.Rename},
 	}
 }
 
@@ -167,16 +170,21 @@ type model struct {
 	ask              *prompt             // nil unless asking
 	job              *job                // nil unless pulling
 	locked, quitting bool
+	cmds             Commands
+	start            Start   // done on the first size, then zero
+	form             *form   // nil unless a form is up
+	adding           *adding // nil unless a source is being added
 	// open opens a URL or file in the desktop's app for it.
 	open func(string) error
 }
 
 // Run shows the app until the person quits. name is what the wiki is called.
-func Run(w *wiki.Wiki, name string) error {
+func Run(w *wiki.Wiki, name string, cmds Commands, start Start) error {
 	m, err := newModel(w, name)
 	if err != nil {
 		return err
 	}
+	m.cmds, m.start = cmds, start
 	var options []tea.ProgramOption
 	// Any NO_COLOR value counts (no-color.org).
 	if os.Getenv("NO_COLOR") != "" {
@@ -185,7 +193,7 @@ func Run(w *wiki.Wiki, name string) error {
 	_, err = tea.NewProgram(m, options...).Run()
 	// A question left unanswered holds the lock.
 	if m.job == nil {
-		m.unlock()
+		m.discard()
 	}
 	return err
 }
@@ -411,6 +419,10 @@ func (m *model) step(from, to *[]place) {
 
 func (m *model) footer() string {
 	m.help.SetWidth(m.width)
+	if m.form != nil {
+		return m.help.ShortHelpView([]key.Binding{bind("⏎", "next", "enter"), bind("shift+tab", "back", "shift+tab"),
+			bind("pgdn", "scroll preview", "pgdown"), bind("esc", "cancel", "esc")})
+	}
 	switch m.screen {
 	case screenFiles:
 		return m.help.View(filesKeys{})
@@ -465,6 +477,7 @@ func (m *model) layout() {
 	m.view.SetHeight(max(pageH, 1))
 	m.layoutFiles()
 	m.layoutSources()
+	m.layoutForm()
 	if m.page == nil {
 		return
 	}
@@ -817,6 +830,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		m.layout()
 		m.scrollToClaim()
+		start := m.start
+		m.start = Start{}
+		return m, m.begin(start)
 	case tea.KeyPressMsg:
 		// While a text field has focus, letters are text.
 		if msg.String() == "ctrl+c" || key.Matches(msg, keymap.Quit) && !m.typing() {
@@ -828,7 +844,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.ask = nil
 			if m.job == nil {
-				m.unlock()
+				m.discard()
 			}
 			return m, tea.Quit
 		}
@@ -842,18 +858,31 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.job.listen()
 	case pullDone:
 		return m, m.pulled(msg)
+	case previewed:
+		return m, m.previewed(msg)
+	case sourceAdded:
+		return m, m.added(msg)
+	case CancelForm:
+		m.cancelForm(msg.Err)
+	case AgentDone:
+		m.agentDone(msg)
 	case spinner.TickMsg:
 		if m.job != nil {
 			var cmd tea.Cmd
 			m.job.spinner, cmd = m.job.spinner.Update(msg)
 			return m, cmd
 		}
+	default:
+		// A form's own messages, such as moving to its next field.
+		if m.form != nil {
+			return m, m.updateForm(msg)
+		}
 	}
 	return m, nil
 }
 
 func (m *model) typing() bool {
-	return m.finder != nil || m.screen == screenFiles && m.files.filter.Focused()
+	return m.form != nil || m.finder != nil || m.screen == screenFiles && m.files.filter.Focused()
 }
 
 func (m *model) press(msg tea.KeyPressMsg) tea.Cmd {
@@ -861,6 +890,8 @@ func (m *model) press(msg tea.KeyPressMsg) tea.Cmd {
 	switch {
 	case m.ask != nil:
 		return m.pressPrompt(msg)
+	case m.form != nil:
+		return m.pressForm(msg)
 	case m.finder != nil:
 		return m.pressFinder(msg)
 	case is(keymap.Find):
@@ -887,6 +918,9 @@ func (m *model) press(msg tea.KeyPressMsg) tea.Cmd {
 		return m.pressFiles(msg)
 	case m.screen == screenSources:
 		return m.pressSources(msg)
+	}
+	if is(keymap.Rename) && m.over == nil && m.page != nil && m.focus != focusTree {
+		return m.rename(m.page.Name)
 	}
 	m.pressRead(msg)
 	return nil
@@ -1070,6 +1104,8 @@ func (m *model) content() string {
 	switch {
 	case m.ask != nil:
 		body = m.promptView(h)
+	case m.form != nil || m.adding != nil:
+		body = m.formView(h)
 	case m.screen == screenSources && m.finder == nil:
 		body = m.sourcesView(h)
 	case m.finder != nil:

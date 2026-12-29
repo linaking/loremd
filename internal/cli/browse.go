@@ -19,7 +19,8 @@ import (
 type targetField struct {
 	*huh.Input
 	kind, target *string
-	err          error // why the picker couldn't run
+	err          error               // why the picker couldn't run
+	abort        func(error) tea.Cmd // gives up the whole form
 }
 
 func (f *targetField) browses() bool { return *f.kind == "file" || *f.kind == "git" }
@@ -42,9 +43,9 @@ func (f *targetField) Update(msg tea.Msg) (huh.Model, tea.Cmd) {
 		switch {
 		case msg.err != nil:
 			f.err = msg.err
-			return f, tea.Interrupt
+			return f, f.abort(msg.err)
 		case msg.aborted:
-			return f, tea.Interrupt
+			return f, f.abort(nil)
 		case msg.target != "":
 			*f.target = msg.target
 			f.Input.Value(f.target)

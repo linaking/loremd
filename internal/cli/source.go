@@ -13,10 +13,12 @@ import (
 	"sync"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2/tree"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/linaking/loremd/v2/internal/connector"
+	"github.com/linaking/loremd/v2/internal/tui"
 	"github.com/linaking/loremd/v2/internal/wiki"
 	"github.com/spf13/cobra"
 )
@@ -62,6 +64,17 @@ page to ingest.
 				}
 				_, err = io.WriteString(cmd.OutOrStdout(), doc)
 				return err
+			}
+			if len(args) < 2 && !yes && !force && appCanOpen() {
+				once, _ := cmd.Flags().GetBool("once")
+				flags := cmd.Flags()
+				return openApp(cmd, w, tui.Start{Screen: tui.StartAdd, Add: tui.Add{
+					Args: args,
+					Values: ops.NewSourceValues{Every: every, Once: once, Track: track, Branch: branch, Proposed: proposed,
+						Index: index, Description: description},
+					Title: title, AskIndex: !flags.Changed("index"),
+					TrackSet: flags.Changed("track"), ProposedSet: flags.Changed("proposed"),
+				}})
 			}
 			if interactive() {
 				if args, err = askAdd(cmd, args, &every, &branch, &track, &proposed); err != nil {
@@ -215,18 +228,26 @@ func printPreview(out io.Writer, p connector.Preview) {
 	}
 }
 
-// askAdd asks, in one form, for what add's arguments and flags leave out before the
-// preview. It returns the arguments with the source kind and target filled in.
-func askAdd(cmd *cobra.Command, args []string, every, branch *string, track, proposed *bool) ([]string, error) {
+// addAnswers is what add's form fills in, and what's already settled for it.
+type addAnswers struct {
+	args                  []string // the source kind and target given
+	every, branch         string
+	once, track, proposed bool
+	trackSet, proposedSet bool
+}
+
+// addQuestions asks for what add's arguments and flags leave out before the
+// preview. finish, given the form's error, returns the arguments with the source
+// kind and target filled in.
+func addQuestions(a *addAnswers) (_ []question, _ *targetField, finish func(error) ([]string, error)) {
 	answers := make([]string, 2)
-	copy(answers, args)
+	copy(answers, a.args)
 	kind, target := &answers[0], &answers[1]
-	flags := cmd.Flags()
 	var questions []question
 
 	targetInput := input("Target", target)
 	var described string
-	field := &targetField{Input: targetInput, kind: kind, target: target}
+	field := &targetField{Input: targetInput, kind: kind, target: target, abort: func(error) tea.Cmd { return tea.Interrupt }}
 	// describe checks the source kind and says in the next question what its target is.
 	describe := func(k string) error {
 		if k == described {
@@ -241,19 +262,20 @@ func askAdd(cmd *cobra.Command, args []string, every, branch *string, track, pro
 			return err
 		}
 		described = k
-		title := "Target: " + d.Summary
+		title := "Target: " + visible(d.Summary)
 		if !accessible() && (k == "file" || k == "git") {
 			title += " (empty: browse)"
 		}
 		targetInput.Title(title)
 		return nil
 	}
-	if len(args) < 1 {
+	var broken error
+	if len(a.args) < 1 {
 		questions = append(questions, question{field: picker("Source kind", connector.SourceKinds(), kind).Validate(describe)})
-	} else if err := describe(*kind); err != nil {
-		return nil, err
+	} else {
+		broken = describe(*kind)
 	}
-	if len(args) < 2 {
+	if len(a.args) < 2 {
 		if accessible() {
 			questions = append(questions, question{field: targetInput})
 		} else {
@@ -263,25 +285,46 @@ func askAdd(cmd *cobra.Command, args []string, every, branch *string, track, pro
 
 	var tracked string
 	noBranch := func() bool {
-		return flags.Changed("track") || *kind != "git" || !connector.Untracked(*target)
+		return a.trackSet || *kind != "git" || !connector.Untracked(*target)
 	}
 	questions = append(questions, question{input("Branch of its origin to track (empty: read the files on disk)", &tracked), noBranch})
 
-	if once, _ := flags.GetBool("once"); *every == "" && !once {
-		*every = "once"
-		questions = append(questions, question{field: intervalInput(every)})
+	if a.every == "" && !a.once {
+		a.every = "once"
+		questions = append(questions, question{field: intervalInput(&a.every)})
 	}
-	if !flags.Changed("proposed") {
-		questions = append(questions, question{field: huh.NewConfirm().Title("Does it describe a proposed change, rather than what exists?").Value(proposed)})
+	if !a.proposedSet {
+		questions = append(questions, question{field: huh.NewConfirm().Title("Does it describe a proposed change, rather than what exists?").Value(&a.proposed)})
 	}
-	if err := ask(questions...); err != nil {
-		return nil, cmp.Or(field.err, err)
+	return questions, field, func(err error) ([]string, error) {
+		if err = cmp.Or(broken, field.err, err); err != nil {
+			return nil, err
+		}
+		// Going back can leave a branch typed for a target that no longer has one.
+		if tracked = strings.TrimSpace(tracked); tracked != "" && !noBranch() {
+			a.track, a.branch = true, tracked
+		}
+		return answers, nil
 	}
-	// Going back can leave a branch typed for a target that no longer has one.
-	if tracked = strings.TrimSpace(tracked); tracked != "" && !noBranch() {
-		*track, *branch = true, tracked
+}
+
+// askAdd runs add's questions at the terminal.
+func askAdd(cmd *cobra.Command, args []string, every, branch *string, track, proposed *bool) ([]string, error) {
+	flags := cmd.Flags()
+	once, _ := flags.GetBool("once")
+	a := &addAnswers{args: args, every: *every, branch: *branch, once: once, track: *track, proposed: *proposed,
+		trackSet: flags.Changed("track"), proposedSet: flags.Changed("proposed")}
+	questions, _, finish := addQuestions(a)
+	var err error
+	if len(args) == 1 {
+		_, err = finish(nil) // a source kind that won't do is said before anything's asked
 	}
-	return answers, nil
+	if err == nil {
+		err = ask(questions...)
+	}
+	args, err = finish(err)
+	*every, *branch, *track, *proposed = a.every, a.branch, a.track, a.proposed
+	return args, err
 }
 
 // askIndex asks whether a url source is a link index, offering yes for an llms.txt.
@@ -394,6 +437,9 @@ prints another round of calls in the same form as --pending.`,
 			}
 			if pending {
 				return printPending(cmd, w, args)
+			}
+			if len(args) == 0 && !due && !pending && !deliver && !force && appCanOpen() {
+				return openApp(cmd, w, tui.Start{Screen: tui.StartSources})
 			}
 			var delivery connector.Delivery
 			if deliver {

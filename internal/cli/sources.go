@@ -4,10 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"github.com/linaking/loremd/v2/internal/ops"
+	"github.com/linaking/loremd/v2/internal/tui"
 	"slices"
 	"strings"
 	"text/tabwriter"
 
+	"charm.land/huh/v2"
 	"github.com/linaking/loremd/v2/internal/wiki"
 	"github.com/spf13/cobra"
 )
@@ -122,6 +124,13 @@ func sourcesEditCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if unchanged && !force && appCanOpen() {
+				start := tui.Start{Screen: tui.StartSources}
+				if len(args) == 1 {
+					start = tui.Start{Screen: tui.StartEdit, Name: args[0]}
+				}
+				return openApp(cmd, w, start)
+			}
 			if err := lock(cmd, w, "edit", force); err != nil {
 				return err
 			}
@@ -155,45 +164,54 @@ func sourcesEditCmd() *cobra.Command {
 	return cmd
 }
 
-// askEdit asks what to change about s and its new value. It fills in every or target,
-// or returns the new proposed mark.
-func askEdit(s *wiki.Source, every, target *string) (*bool, error) {
+// editQuestions asks what to change about s and its new value. finish returns what
+// was chosen: a new interval or target, or the new proposed mark.
+func editQuestions(s *wiki.Source) (_ []question, finish func() (every, target string, proposed *bool, err error)) {
 	const interval, newTarget = "How often it's pulled", "Its target"
 	mark := "Mark it proposed"
 	if s.Proposed {
 		mark = "Mark it shipped, so every file is ingested again"
 	}
+	flipped := !s.Proposed
 	if s.Adopted() {
-		ok, err := askConfirm(mark + "?")
-		if err != nil || !ok {
-			return nil, err
+		var ok bool
+		return []question{{field: huh.NewConfirm().Title(mark + "?").Value(&ok)}}, func() (string, string, *bool, error) {
+			if !ok {
+				return "", "", nil, nil
+			}
+			return "", "", &flipped, nil
 		}
-		proposed := !s.Proposed
-		return &proposed, nil
 	}
 	var change string
 	unless := func(c string) func() bool { return func() bool { return change != c } }
 	e, t := s.Interval, s.Target
-	if err := ask(
-		question{field: picker("What do you want to change?", []string{interval, newTarget, mark}, &change)},
-		question{intervalInput(&e), unless(interval)},
-		question{input("Target", &t), unless(newTarget)},
-	); err != nil {
+	return []question{
+		{field: picker("What do you want to change?", []string{interval, newTarget, mark}, &change)},
+		{intervalInput(&e), unless(interval)},
+		{input("Target", &t), unless(newTarget)},
+	}, func() (string, string, *bool, error) {
+		switch change {
+		case interval:
+			return e, "", nil, nil
+		case newTarget:
+			if t = strings.TrimSpace(t); t == "" {
+				return "", "", nil, errors.New("the target is empty")
+			}
+			return "", t, nil, nil
+		}
+		return "", "", &flipped, nil
+	}
+}
+
+// askEdit asks at the terminal. It fills in every or target, or returns the new
+// proposed mark.
+func askEdit(s *wiki.Source, every, target *string) (mark *bool, err error) {
+	questions, finish := editQuestions(s)
+	if err := ask(questions...); err != nil {
 		return nil, err
 	}
-	switch change {
-	case interval:
-		*every = e
-	case newTarget:
-		if t = strings.TrimSpace(t); t == "" {
-			return nil, errors.New("the target is empty")
-		}
-		*target = t
-	default:
-		proposed := !s.Proposed
-		return &proposed, nil
-	}
-	return nil, nil
+	*every, *target, mark, err = finish()
+	return mark, err
 }
 
 func sourcesRemoveCmd() *cobra.Command {
@@ -206,6 +224,9 @@ func sourcesRemoveCmd() *cobra.Command {
 			w, err := resolve(cmd)
 			if err != nil {
 				return err
+			}
+			if len(args) == 0 && !force && appCanOpen() {
+				return openApp(cmd, w, tui.Start{Screen: tui.StartSources})
 			}
 			// --force here overrides the links check, so the lock is never broken.
 			if err := w.Lock("remove"); err != nil {

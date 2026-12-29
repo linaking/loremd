@@ -30,13 +30,9 @@ func TestPullSaysWhatToPull(t *testing.T) {
 
 	// A person picks. The source isn't due, so only naming it reaches it.
 	_, answer, wait := startCLI(t, "pull", "--wiki", dir)
-	answer("Pull what?", "\r")
-	answer("Nothing is due.", "")
-	wait()
-	_, answer, wait = startCLI(t, "pull", "--wiki", dir)
-	answer("Pull what?", down+"\r")
-	answer("Which source?", "\r")
-	answer("Pulling sum-one", "") // "Pulled" or "Nothing new": the date can change under the test
+	answer("sum-one", "P")
+	answer("nothing is due", "p")
+	answer("from sum-one", "q") // "pulled" or "nothing new from": the date can change under the test
 	wait()
 
 	// An agent with a terminal is asked nothing.
@@ -48,7 +44,7 @@ func TestPullSaysWhatToPull(t *testing.T) {
 	} {
 		screen, answer, _ := startCLI(t, append(args, "--wiki", dir)...)
 		answer(want, "")
-		if s := screen(); strings.Contains(s, "Pull what?") || strings.Contains(s, "Which source?") {
+		if s := screen(); strings.Contains(s, "Pull what?") || strings.Contains(s, "Which source?") || strings.Contains(s, "3 Sources") {
 			t.Errorf("%v prompted:\n%s", args, s)
 		}
 	}

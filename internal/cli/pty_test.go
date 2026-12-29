@@ -100,7 +100,8 @@ func TestAddAtSilentTerminal(t *testing.T) {
 	answer("Pull again every", "\r")
 	answer("proposed change", "\r")
 	answer("Page title", "\r")
-	answer(`Add it as "`, "y\r")
+	answer("Add it?", "y\r")
+	answer("pulled it into", "q")
 	wait()
 
 	if s := screen(); strings.Contains(s, "\x1b]11;?") {
@@ -280,7 +281,8 @@ func TestSourcesEditPromptsForTheChange(t *testing.T) {
 	dir := newWiki(t, "w")
 	up := upstream(t, "payments", map[string]string{"a.md": "a\n"})
 	_, answer, wait := startCLI(t, "sources", "edit", "--wiki", dir)
-	answer("no sources yet", "")
+	answer("No sources.", "q")
+	wait()
 	mustRun(t, "add", "git", remote(up), "--wiki", dir, "--once", "--proposed", "--yes", "--name", "RFC")
 	page := filepath.Join(dir, "pages", "sum-RFC.md")
 	check := func(want string) {
@@ -295,14 +297,16 @@ func TestSourcesEditPromptsForTheChange(t *testing.T) {
 	}
 
 	_, answer, wait = startCLI(t, "sources", "edit", "--wiki", dir)
-	answer("Which source?", "\r")
+	answer("sum-RFC", "e")
 	answer("What do you want to change?", "\r")
 	answer("Pull again every", "\x154w\r")
+	answer("edited sum-RFC", "q")
 	check("interval: 4w\n")
 
 	_, answer, wait = startCLI(t, "sources", "edit", "sum-RFC", "--wiki", dir)
 	answer("What do you want to change?", down+"\r")
 	answer("Target", "//a.md\r") // added to the current target
+	answer("edited sum-RFC", "q")
 	check("target: " + remote(up) + "//a.md\n")
 
 	t.Setenv("ACCESSIBLE", "1")
@@ -318,9 +322,9 @@ func TestRenamePromptsForThePageAndTitle(t *testing.T) {
 	write(t, filepath.Join(dir, "pages", "ent-Ledger.md"), "---\nkind: entity\n---\n")
 	git(t, dir, "add", "--all")
 	git(t, dir, "commit", "-qm", "page")
-	_, answer, wait := startCLI(t, "rename", "--wiki", dir)
-	answer("Which page?", "\r")
+	_, answer, wait := startCLI(t, "rename", "ent-Ledger", "--wiki", dir)
 	answer("New title", "Books\r")
+	answer("renamed ent-Ledger", "q")
 	wait()
 	if inHead(t, dir, "pages/ent-Books.md") == "" {
 		t.Error("the page wasn't renamed")

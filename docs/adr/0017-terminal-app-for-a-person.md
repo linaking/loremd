@@ -2,6 +2,8 @@
 
 Reading a wiki took Obsidian or another Markdown viewer, and checking a claim meant opening its raw file by hand. `loremd` with no arguments now opens an app (`internal/tui`) that shows each page with the proof beside it. More screens join it as tabs.
 
+A command a person runs with arguments missing opens the app on its screen, once that screen exists. The app asks with the command's own Huh questions (`tui.Commands`), so the two can't drift apart.
+
 Its rules:
 
 - **Only a person at a terminal gets it.** Agents, pipes, `ACCESSIBLE` and `TERM=dumb` get the help. An agent with a terminal would hang in it, and a full-screen app can't be read by a screen reader.
