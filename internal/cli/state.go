@@ -39,11 +39,11 @@ loremd commit. An open session holds the wiki's lock. loremd commit --abort aban
 			if err != nil {
 				return err
 			}
-			doc, err := ops.StateDocument(w, claim, cite)
+			command, err := agentCommand(cmd, print)
 			if err != nil {
 				return err
 			}
-			command, err := agentCommand(cmd, print)
+			doc, err := ops.StateDocument(w, claim, cite)
 			if err != nil {
 				return err
 			}

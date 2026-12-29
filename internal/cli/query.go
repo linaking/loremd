@@ -36,11 +36,11 @@ as a page.` + agentHelp,
 			if question = strings.TrimSpace(question); question == "" {
 				return errors.New("the question is empty")
 			}
-			doc, err := ops.QueryDocument(w, question)
+			command, err := agentCommand(cmd, print)
 			if err != nil {
 				return err
 			}
-			command, err := agentCommand(cmd, print)
+			doc, err := ops.QueryDocument(w, question)
 			if err != nil {
 				return err
 			}
