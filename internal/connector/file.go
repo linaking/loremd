@@ -13,7 +13,7 @@ import (
 )
 
 // File is the built-in file connector. Its target is the path of a local file or
-// folder, or a glob, where ** matches any number of folders. The path is absolute
+// folder, or a glob with * ? [..] ** and {a,b}, where ** matches any number of folders. The path is absolute
 // or starts with ~/, so it means the same from any directory.
 //
 // It copies UTF-8 files; anything else is skipped. Inside a folder or glob it also
@@ -22,7 +22,7 @@ import (
 type File struct{}
 
 func (File) Describe() (Description, error) {
-	return Description{Protocol: Protocol, SourceKind: "file", Summary: "A local file, folder or glob: an absolute path, or one starting with ~/"}, nil
+	return Description{Protocol: Protocol, SourceKind: "file", Summary: "A local file, folder or glob (with ** and {a,b}): an absolute path, or one starting with ~/"}, nil
 }
 
 // ApprovalText is the path or glob with ~ expanded.
@@ -98,11 +98,10 @@ func (f File) files(target string) (base string, files []string, err error) {
 		base, found = filepath.Dir(p), []string{filepath.Base(p)}
 	case statErr == nil:
 		return "", nil, fmt.Errorf("%s isn't a file or folder", p)
-	case errors.Is(statErr, fs.ErrNotExist) && strings.ContainsAny(p, `*?[`):
-		segs := strings.Split(filepath.ToSlash(p), "/")
-		i := slices.IndexFunc(segs, func(s string) bool { return strings.ContainsAny(s, `*?[`) })
-		base = filepath.FromSlash(strings.Join(segs[:i], "/") + "/")
-		found, err = expand(base, "", segs[i:])
+	case errors.Is(statErr, fs.ErrNotExist) && strings.ContainsAny(p, `*?[{`):
+		prefix := globPrefix(filepath.ToSlash(p))
+		base = filepath.FromSlash(prefix + "/")
+		found, err = expandAll(base, strings.TrimPrefix(filepath.ToSlash(p), prefix+"/"))
 	default:
 		return "", nil, statErr
 	}
@@ -123,6 +122,27 @@ func (f File) files(target string) (base string, files []string, err error) {
 		return "", nil, fmt.Errorf("no UTF-8 text files at %s", p)
 	}
 	return base, files, nil
+}
+
+// expandAll is expand for each of the glob's {a,b} alternatives. As in a git
+// target, one with no wildcard is a plain path: a folder takes all in it.
+func expandAll(base, glob string) ([]string, error) {
+	var found []string
+	for _, alt := range expandBraces(glob) {
+		segs := strings.Split(alt, "/")
+		globs := [][]string{segs}
+		if !strings.ContainsAny(alt, "*?[") {
+			globs = append(globs, append(slices.Clip(segs), "**"))
+		}
+		for _, g := range globs {
+			f, err := expand(base, "", g)
+			if err != nil {
+				return nil, err
+			}
+			found = append(found, f...)
+		}
+	}
+	return found, nil
 }
 
 // expand lists the regular files under base/dir that match the glob's segments,
