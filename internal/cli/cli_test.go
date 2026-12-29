@@ -727,3 +727,23 @@ func TestAddClonesOnceAndRemovesTheClone(t *testing.T) {
 		t.Errorf("add left %q", left)
 	}
 }
+
+// A quoted ~ reaches loremd unexpanded and must mean the home directory, not a folder named ~.
+func TestInitAndWikiAddExpandTilde(t *testing.T) {
+	env(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	for _, args := range [][]string{
+		{"init", "~/w", "--name", "one"},
+		{"wiki", "add", "two", "~/w"},
+		{"schema", "--wiki", "~/w"},
+	} {
+		mustRun(t, args...)
+	}
+	if _, err := os.Stat(filepath.Join(home, "w", "loremd.toml")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("~"); err == nil {
+		t.Fatal("made a folder named ~")
+	}
+}

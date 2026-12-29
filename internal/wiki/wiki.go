@@ -45,9 +45,22 @@ type Wiki struct {
 	Config Config
 }
 
+// Abs is filepath.Abs, after expanding a leading ~ that no shell did: one typed
+// at a prompt, quoted, or set in LOREMD_WIKI.
+func Abs(path string) (string, error) {
+	if path == "~" || strings.HasPrefix(path, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		path = home + path[1:]
+	}
+	return filepath.Abs(path)
+}
+
 // Open loads the wiki rooted at dir. A directory is a wiki when it holds loremd.toml.
 func Open(dir string) (*Wiki, error) {
-	root, err := filepath.Abs(dir)
+	root, err := Abs(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +147,7 @@ func destination(path string) string {
 // is true. dir must not be a repo's top level.
 // If any step fails, Init removes what it created so it can be retried.
 func Init(dir, name string) (_ *Wiki, ignored bool, err error) {
-	root, err := filepath.Abs(dir)
+	root, err := Abs(dir)
 	if err != nil {
 		return nil, false, err
 	}
