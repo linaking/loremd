@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/linaking/loremd/internal/connector"
-	"github.com/linaking/loremd/internal/wiki"
+	"github.com/linaking/loremd/v2/internal/connector"
+	"github.com/linaking/loremd/v2/internal/wiki"
 )
 
 // fake is a connector that records what it was handed and writes the files it's given.

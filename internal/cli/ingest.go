@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/linaking/loremd/internal/wiki"
+	"github.com/linaking/loremd/v2/internal/wiki"
 	"github.com/spf13/cobra"
 )
 

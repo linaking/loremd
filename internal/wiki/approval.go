@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/linaking/loremd/internal/connector"
+	"github.com/linaking/loremd/v2/internal/connector"
 )
 
 // Approval is a person's permission for one command, file, local git, report or url source to run on this

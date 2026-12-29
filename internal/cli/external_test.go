@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/linaking/loremd/internal/cli"
+	"github.com/linaking/loremd/v2/internal/cli"
 )
 
 func runIn(t *testing.T, stdin string, args ...string) (string, error) {
