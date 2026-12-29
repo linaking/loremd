@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/linaking/loremd/internal/cli"
-	"github.com/linaking/loremd/internal/wiki"
+	"github.com/linaking/loremd/v2/internal/cli"
+	"github.com/linaking/loremd/v2/internal/wiki"
 )
 
 // env isolates a test from the real user config and git identity.

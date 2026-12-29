@@ -33,7 +33,7 @@ loremd keeps a wiki of your domain that the LLM writes and keeps current, and ho
 For Linux and macOS (on Windows, use WSL). You need git and [Claude Code](https://code.claude.com/docs/en/setup). With Go 1.27 or later:
 
 ```sh
-go install github.com/linaking/loremd@latest
+go install github.com/linaking/loremd/v2@latest
 loremd skill install                        # teach Claude Code to use it
 loremd init ~/wiki --name wiki --default    # start a wiki
 loremd add git https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f.git --once --name "LLM Wiki gist"

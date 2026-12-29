@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/linaking/loremd/internal/connector"
+	"github.com/linaking/loremd/v2/internal/connector"
 )
 
 // The fixture connector stands in for one that reaches its source through MCP.

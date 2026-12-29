@@ -1,4 +1,4 @@
-module github.com/linaking/loremd
+module github.com/linaking/loremd/v2
 
 go 1.27
 

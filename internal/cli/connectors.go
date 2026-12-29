@@ -5,7 +5,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/linaking/loremd/internal/connector"
+	"github.com/linaking/loremd/v2/internal/connector"
 	"github.com/spf13/cobra"
 )
 

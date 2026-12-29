@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"charm.land/bubbles/v2/spinner"
-	"github.com/linaking/loremd/internal/wiki"
+	"github.com/linaking/loremd/v2/internal/wiki"
 	"github.com/spf13/cobra"
 )
 

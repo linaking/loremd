@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/linaking/loremd/internal/cli"
+	"github.com/linaking/loremd/v2/internal/cli"
 )
 
 // TestMain lets a test re-run this binary as loremd itself, for tests that

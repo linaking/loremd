@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/linaking/loremd/internal/wiki"
+	"github.com/linaking/loremd/v2/internal/wiki"
 )
 
 // lint gives the problems, then the known uncited claims, one per line.

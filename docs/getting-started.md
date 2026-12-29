@@ -22,7 +22,7 @@ curl -fsSL "https://github.com/linaking/loremd/releases/latest/download/loremd_$
 Or, with Go 1.27 or later:
 
 ```sh
-go install github.com/linaking/loremd@latest
+go install github.com/linaking/loremd/v2@latest
 ```
 
 Check that `loremd --version` prints the version you installed. If the command isn't found, add `~/.local/bin` to your PATH (or `$(go env GOPATH)/bin`, after `go install`).

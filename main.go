@@ -3,7 +3,7 @@ package main
 import (
 	"os"
 
-	"github.com/linaking/loremd/internal/cli"
+	"github.com/linaking/loremd/v2/internal/cli"
 )
 
 func main() {

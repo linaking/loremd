@@ -16,7 +16,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/linaking/loremd/internal/connector"
+	"github.com/linaking/loremd/v2/internal/connector"
 	"go.yaml.in/yaml/v4"
 )
 

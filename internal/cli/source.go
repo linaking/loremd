@@ -18,8 +18,8 @@ import (
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2/tree"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/linaking/loremd/internal/connector"
-	"github.com/linaking/loremd/internal/wiki"
+	"github.com/linaking/loremd/v2/internal/connector"
+	"github.com/linaking/loremd/v2/internal/wiki"
 	"github.com/spf13/cobra"
 )
 
