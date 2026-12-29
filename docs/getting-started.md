@@ -110,7 +110,7 @@ It writes a summary page for the source and pages for what the source says, each
 
 A large backlog takes several batches. Claude shows you the plan (`loremd ingest --plan`), asks which one to start with, and ingests that one.
 
-`git -C ~/wiki show` is what it wrote. The wiki also opens as a vault in Obsidian.
+`git -C ~/wiki show` is what it wrote. To read the wiki, run `loremd` on its own: it opens an app with the pages, and the cited raw lines beside each claim. Press `?` for its keys. The wiki also opens as a vault in Obsidian.
 
 ## 5. Ask a question
 

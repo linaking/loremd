@@ -3,6 +3,8 @@
 package cli_test
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -49,5 +51,31 @@ func TestPullSaysWhatToPull(t *testing.T) {
 		if s := screen(); strings.Contains(s, "Pull what?") || strings.Contains(s, "Which source?") {
 			t.Errorf("%v prompted:\n%s", args, s)
 		}
+	}
+}
+
+// TestPullMarksAFailedSource: the app shows the mark, so it goes once a pull works.
+func TestPullMarksAFailedSource(t *testing.T) {
+	env(t)
+	dir := newWiki(t, "w")
+	up := upstream(t, "payments", map[string]string{"a.md": "a\n"})
+	mustRun(t, "add", "git", remote(up), "--name", "one", "--wiki", dir, "--once", "--yes")
+	mark := filepath.Join(dir, ".loremd", "failed", "sum-one")
+
+	if err := os.Rename(up, up+"-gone"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, "pull", "sum-one", "--wiki", dir); err == nil {
+		t.Fatal("pulled a source that's gone")
+	}
+	if _, err := os.Stat(mark); err != nil {
+		t.Errorf("no mark after a failed pull: %v", err)
+	}
+	if err := os.Rename(up+"-gone", up); err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, "pull", "sum-one", "--wiki", dir)
+	if _, err := os.Stat(mark); !os.IsNotExist(err) {
+		t.Errorf("mark left after a pull that worked: %v", err)
 	}
 }

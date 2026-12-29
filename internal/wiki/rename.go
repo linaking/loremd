@@ -305,7 +305,7 @@ func (r renaming) body(lines []string, start int, own bool) []string {
 func (r renaming) links(s string) string {
 	return replaceOutsideCode(s, mdLinkRE, func(link string) string {
 		m := mdLinkRE.FindStringSubmatch(link)
-		if m[1] == "!" || !strings.EqualFold(linkTarget(m[3]), r.old) {
+		if m[1] == "!" || !strings.EqualFold(LinkTarget(m[3]), r.old) {
 			return link
 		}
 		file, anchor, anchored := strings.Cut(strings.Trim(m[3], "<>"), "#")

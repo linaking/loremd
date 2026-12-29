@@ -140,7 +140,7 @@ func (w *Wiki) RebuildIndex() error {
 func fromRoot(s string) string {
 	return replaceOutsideCode(s, mdLinkRE, func(link string) string {
 		m := mdLinkRE.FindStringSubmatch(link)
-		if m[1] == "!" || linkTarget(m[3]) == "" {
+		if m[1] == "!" || LinkTarget(m[3]) == "" {
 			return link
 		}
 		return "[" + m[2] + "](" + destination(PagesDir+"/"+strings.Trim(m[3], "<>")) + m[4] + ")"

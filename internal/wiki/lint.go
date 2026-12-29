@@ -78,9 +78,9 @@ type parsed struct {
 	crowded []int
 }
 
-// linkTarget is the page a link destination names, or "" for a link to
+// LinkTarget is the page a link destination names, or "" for a link to
 // anything else: a URL, a heading of the same page, or a file outside pages/.
-func linkTarget(dest string) string {
+func LinkTarget(dest string) string {
 	d, _, _ := strings.Cut(strings.Trim(dest, "<>"), "#")
 	if d == "" || strings.Contains(d, ":") { // no page name holds a colon
 		return ""
@@ -96,7 +96,7 @@ func linkTarget(dest string) string {
 func pageLinks(line string) []link {
 	var links []link
 	for _, m := range mdLinkRE.FindAllStringSubmatch(codeSpanRE.ReplaceAllString(line, ""), -1) {
-		l := link{target: linkTarget(m[3])}
+		l := link{target: LinkTarget(m[3])}
 		if m[1] == "!" || l.target == "" {
 			continue
 		}
@@ -237,7 +237,7 @@ func parse(lines []string, bodyStart int) parsed {
 func says(text string) bool {
 	text = imageRE.ReplaceAllString(wikilinkRE.ReplaceAllString(text, ""), "")
 	text = mdLinkRE.ReplaceAllStringFunc(text, func(l string) string {
-		if linkTarget(mdLinkRE.FindStringSubmatch(l)[3]) != "" {
+		if LinkTarget(mdLinkRE.FindStringSubmatch(l)[3]) != "" {
 			return ""
 		}
 		return l
@@ -362,9 +362,9 @@ func (w *Wiki) Lint() (problems, known []Problem, err error) {
 		cites := map[string]*page{}
 		for id, d := range doc.defs {
 			if m := sourceCiteRE.FindStringSubmatch(d.text); m != nil {
-				target := find(linkTarget(m[1]))
+				target := find(LinkTarget(m[1]))
 				if target != nil && target.PageKind != SummaryPageKind {
-					report(d.line, "footnote [^%s] cites %s, which isn't a summary page", id, linkTarget(m[1]))
+					report(d.line, "footnote [^%s] cites %s, which isn't a summary page", id, LinkTarget(m[1]))
 				}
 				if target != nil && target.PageKind == SummaryPageKind {
 					cites[id] = target

@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"github.com/linaking/loremd/v2/internal/markdown"
 	"github.com/linaking/loremd/v2/internal/ops"
 	"io"
 	"slices"
@@ -87,7 +88,7 @@ func runQuery(cmd *cobra.Command, w *wiki.Wiki, command, question, doc string) e
 // printAnswer renders an answer for a person, and gives agents and pipes its Markdown.
 func printAnswer(w io.Writer, answer string) {
 	if width, ok := styled(w); ok {
-		if out, err := renderMarkdown(answer, width); err == nil {
+		if out, err := markdown.Render(answer, width); err == nil {
 			printStyled(w, out)
 			return
 		}
