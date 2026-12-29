@@ -4,6 +4,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"github.com/linaking/loremd/v2/internal/ops"
 	"log/slog"
 	"path/filepath"
 	"runtime/debug"
@@ -133,24 +134,8 @@ func initCmd() *cobra.Command {
 				}
 			}
 
-			uc, err := wiki.LoadUserConfig()
+			w, ignored, err := ops.Init(abs, name, makeDefault)
 			if err != nil {
-				return err
-			}
-			if _, taken := uc.Wikis[name]; taken {
-				return fmt.Errorf("a wiki named %q already exists; pass another --name", name)
-			}
-			w, ignored, err := wiki.Init(abs, name)
-			if err != nil {
-				return err
-			}
-			if err := uc.AddWiki(name, w.Root); err != nil {
-				return err
-			}
-			if makeDefault {
-				uc.Default = name
-			}
-			if err := uc.Save(); err != nil {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Started wiki %s at %s\n", name, w.Root)

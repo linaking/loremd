@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"github.com/linaking/loremd/v2/internal/ops"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -89,7 +90,7 @@ func pickSource(w *wiki.Wiki, args []string) (*wiki.Source, error) {
 	if err != nil {
 		return nil, err
 	}
-	return findSource(srcs, name)
+	return ops.FindSource(srcs, name)
 }
 
 func sourcesEditCmd() *cobra.Command {
@@ -135,13 +136,7 @@ func sourcesEditCmd() *cobra.Command {
 					return err
 				}
 			}
-			if s.Adopted() && (every != "" || target != "") {
-				return fmt.Errorf("%s has no connector, so only --proposed and --shipped apply", s.Name)
-			}
-			if err := s.Edit(every, target, mark); err != nil {
-				return err
-			}
-			if _, _, err := w.Commit("edit", s.Name); err != nil {
+			if err := ops.EditSource(w, s, every, target, mark); err != nil {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Edited %s\n", visible(s.Name))
@@ -239,10 +234,7 @@ func sourcesRemoveCmd() *cobra.Command {
 			if !remove {
 				return fmt.Errorf("not removed: %d link(s) to %s; fix them or pass --force", len(links), s.Name)
 			}
-			if err := w.RemoveSource(s); err != nil {
-				return err
-			}
-			if _, _, err := w.Commit("remove", s.Name); err != nil {
+			if err := ops.RemoveSource(w, s); err != nil {
 				return err
 			}
 			fmt.Fprintf(out, "Removed %s and %s\n", visible(s.Name), visible(s.Raw))

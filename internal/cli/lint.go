@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"github.com/linaking/loremd/v2/internal/ops"
 	"io"
 	"io/fs"
 	"os"
@@ -17,37 +18,17 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// lintWiki prints every problem lint finds in w and returns an error naming
-// how many there were, so the command exits non-zero. It also returns the
-// known uncited claims.
-func lintWiki(out io.Writer, w *wiki.Wiki) ([]wiki.Problem, error) {
-	problems, known, err := w.Lint()
-	if err != nil {
-		return nil, err
-	}
-	return known, printProblems(out, problems)
-}
-
-// recordUncited creates uncited.txt and commits it the way loremd commit does.
-func recordUncited(cmd *cobra.Command, w *wiki.Wiki) (err error) {
-	if err := w.Lock("lint"); err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, w.Unlock()) }()
-	n, err := w.RecordUncited()
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(cmd.OutOrStdout(), "Recorded %d uncited claim(s) in %s\n", n, wiki.UncitedFile)
-	return commitLocked(cmd, w, "lint", "record uncited claims")
+// recordUncited records the wiki's uncited claims and commits them.
+func recordUncited(cmd *cobra.Command, w *wiki.Wiki) error {
+	c, err := ops.RecordUncited(w, func(n int) {
+		fmt.Fprintf(cmd.OutOrStdout(), "Recorded %d uncited claim(s) in %s\n", n, wiki.UncitedFile)
+	})
+	return reportCommit(cmd, w, c, err)
 }
 
 func printProblems(out io.Writer, problems []wiki.Problem) error {
 	printByPage(out, problems, badStyle)
-	if len(problems) > 0 {
-		return fmt.Errorf("lint found %d problem(s)", len(problems))
-	}
-	return nil
+	return ops.LintError(problems)
 }
 
 // printByPage prints problems, which Lint sorts by page: to a person under a
@@ -108,7 +89,7 @@ At a terminal, lint with none of these flags offers them after its results.` + a
 				if command, err = agentCommand(cmd, print); err != nil {
 					return err
 				}
-				if doc, err = lintDocument(w, problems); err != nil {
+				if doc, err = ops.LintDocument(w, problems); err != nil {
 					return err
 				}
 				if command == "" {
@@ -198,7 +179,7 @@ func offerLint(cmd *cobra.Command, w *wiki.Wiki, problems, known []wiki.Problem,
 		if err != nil {
 			return errors.Join(found, err)
 		}
-		doc, err := lintDocument(w, problems)
+		doc, err := ops.LintDocument(w, problems)
 		if err != nil {
 			return errors.Join(found, err)
 		}
@@ -213,20 +194,4 @@ func offerLint(cmd *cobra.Command, w *wiki.Wiki, problems, known []wiki.Problem,
 		return recordUncited(cmd, w)
 	}
 	return found
-}
-
-// lintDocument is the document the health check gives the agent, with what the
-// deterministic checks found as its input.
-func lintDocument(w *wiki.Wiki, problems []wiki.Problem) (string, error) {
-	var b strings.Builder
-	fmt.Fprintf(&b, "# Lint\n\nThe wiki is at %s\n\n", visible(w.Root))
-	if len(problems) == 0 {
-		b.WriteString("The deterministic checks found no problems.\n")
-	} else {
-		fmt.Fprintf(&b, "The deterministic checks found %d problem(s):\n\n", len(problems))
-	}
-	for _, p := range problems {
-		fmt.Fprintf(&b, "- %s\n", visible(p.String()))
-	}
-	return agentDocument(w, b.String(), lintDoc)
 }

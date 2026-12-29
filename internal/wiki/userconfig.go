@@ -88,3 +88,24 @@ func (c *UserConfig) AddWiki(name, path string) error {
 	c.Wikis[name] = w.Root
 	return nil
 }
+
+// RemoveWiki forgets a wiki's name, leaving its files alone.
+func (c *UserConfig) RemoveWiki(name string) error {
+	if _, ok := c.Wikis[name]; !ok {
+		return fmt.Errorf("no wiki named %q", name)
+	}
+	delete(c.Wikis, name)
+	if c.Default == name {
+		c.Default = ""
+	}
+	return nil
+}
+
+// SetDefault makes a named wiki the default.
+func (c *UserConfig) SetDefault(name string) error {
+	if _, ok := c.Wikis[name]; !ok {
+		return fmt.Errorf("no wiki named %q; name it first with `loremd wiki add`", name)
+	}
+	c.Default = name
+	return nil
+}
