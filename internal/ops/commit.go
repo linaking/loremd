@@ -12,7 +12,8 @@ import (
 type Committed struct {
 	Problems []wiki.Problem // what lint found; any at all means nothing was committed
 	Changes  []wiki.Change
-	Done     bool // false with no error means there was nothing to commit
+	Done     bool
+	Empty    bool // there was nothing to commit
 }
 
 // LintError says how many problems lint found, or is nil if it found none.
@@ -41,6 +42,7 @@ func Commit(w *wiki.Wiki, op, title string) (c Committed, err error) {
 		return c, err
 	}
 	c.Changes, c.Done, err = w.Commit(op, title)
+	c.Empty = err == nil && !c.Done
 	return c, err
 }
 

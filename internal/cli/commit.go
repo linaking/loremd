@@ -56,7 +56,7 @@ func reportCommit(cmd *cobra.Command, w *wiki.Wiki, c ops.Committed, err error) 
 	out := cmd.OutOrStdout()
 	printByPage(out, c.Problems, badStyle)
 	if !c.Done {
-		if err == nil {
+		if c.Empty {
 			fmt.Fprintln(out, "Nothing to commit.")
 		}
 		return err
