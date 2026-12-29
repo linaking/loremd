@@ -113,9 +113,9 @@ func TestFiles(t *testing.T) {
 	var opened []string
 	m.open = func(s string) error { opened = append(opened, s); return nil }
 	m.selectFile("blob.bin")
-	press(m, "O")
+	m.Update(keyMsg("ctrl+o"))
 	m.selectFile("pages/ent-Ledger.md")
-	press(m, "O")
+	m.Update(keyMsg("ctrl+o"))
 	if len(opened) != 1 {
 		t.Errorf("opened %q", opened)
 	}
