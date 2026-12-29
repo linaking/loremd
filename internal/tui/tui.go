@@ -1,5 +1,5 @@
 // Package tui is loremd's terminal app (ADR 0017). It reads the wiki through
-// internal/wiki and changes nothing in it.
+// internal/wiki and internal/ops. What changes the wiki takes its lock.
 package tui
 
 import (
@@ -15,6 +15,8 @@ import (
 
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/spinner"
+	"charm.land/bubbles/v2/table"
 	"charm.land/bubbles/v2/tree"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
@@ -58,7 +60,8 @@ const (
 type keys struct {
 	Up, Down, Left, Right, PageUp, PageDown, NextLink, PrevLink, Follow, Back, Forward,
 	Tree, Proof, Page, Outline, Backlinks, Order, Open, Help, Quit,
-	Read, Files, Find, Filter, Diff, Copy key.Binding
+	Read, Files, Sources, Find, Filter, Diff, Copy,
+	PullDue, PullOne, Remove key.Binding
 }
 
 func bind(help, desc string, ks ...string) key.Binding {
@@ -88,6 +91,10 @@ var keymap = keys{
 	Quit:      bind("q", "quit", "q", "ctrl+c"),
 	Read:      bind("1", "Read screen", "1"),
 	Files:     bind("2", "Files screen", "2"),
+	Sources:   bind("3", "Sources screen", "3"),
+	PullDue:   bind("P", "pull due", "P"),
+	PullOne:   bind("p", "pull this one", "p"),
+	Remove:    bind("x", "remove", "x"),
 	Find:      bind("ctrl+k", "find anything", "ctrl+k"),
 	Filter:    bind("/", "filter files", "/"),
 	Diff:      bind("v", "diff or content", "v"),
@@ -104,7 +111,7 @@ func (k keys) FullHelp() [][]key.Binding {
 		{k.Right, k.NextLink, k.PrevLink, k.Follow, k.Back},
 		{k.Forward, k.Outline, k.Backlinks, k.Open, k.Order},
 		{k.Tree, k.Proof, k.Page, k.Help, k.Quit},
-		{k.Read, k.Files, k.Find},
+		{k.Read, k.Files, k.Sources, k.Find},
 	}
 }
 
@@ -152,6 +159,14 @@ type model struct {
 	screen        int
 	files         *files  // nil until the Files screen is first opened
 	finder        *finder // nil unless finding
+
+	table            table.Model
+	pendingFiles     map[string][]string // each source's, with how each stands
+	failures         map[string]string   // why each source failed in the last pull
+	detail, scroll   int                 // how far the details and a question are scrolled
+	ask              *prompt             // nil unless asking
+	job              *job                // nil unless pulling
+	locked, quitting bool
 	// open opens a URL or file in the desktop's app for it.
 	open func(string) error
 }
@@ -168,11 +183,15 @@ func Run(w *wiki.Wiki, name string) error {
 		options = append(options, tea.WithColorProfile(colorprofile.ASCII))
 	}
 	_, err = tea.NewProgram(m, options...).Run()
+	// A question left unanswered holds the lock.
+	if m.job == nil {
+		m.unlock()
+	}
 	return err
 }
 
 func newModel(w *wiki.Wiki, name string) (*model, error) {
-	m := &model{w: w, name: oneLine(name), focus: focusTree, link: -1, help: help.New(), view: viewport.New(), proof: viewport.New(), open: openOutside}
+	m := &model{w: w, name: oneLine(name), focus: focusTree, link: -1, help: help.New(), view: viewport.New(), proof: viewport.New(), open: openOutside, table: newTable()}
 	var err error
 	if m.pages, err = w.Pages(); err != nil {
 		return nil, err
@@ -392,8 +411,11 @@ func (m *model) step(from, to *[]place) {
 
 func (m *model) footer() string {
 	m.help.SetWidth(m.width)
-	if m.screen == screenFiles {
+	switch m.screen {
+	case screenFiles:
 		return m.help.View(filesKeys{})
+	case screenSources:
+		return m.help.View(sourcesKeys{})
 	}
 	return m.help.View(keymap)
 }
@@ -442,6 +464,7 @@ func (m *model) layout() {
 	m.view.SetWidth(m.pageWidth())
 	m.view.SetHeight(max(pageH, 1))
 	m.layoutFiles()
+	m.layoutSources()
 	if m.page == nil {
 		return
 	}
@@ -797,12 +820,34 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		// While a text field has focus, letters are text.
 		if msg.String() == "ctrl+c" || key.Matches(msg, keymap.Quit) && !m.typing() {
+			// A pull cut short would leave the wiki locked and half written.
+			// A second ctrl+c quits anyway.
+			if m.job != nil && !(m.quitting && msg.String() == "ctrl+c") {
+				m.quitting = true
+				return m, nil
+			}
+			m.ask = nil
+			if m.job == nil {
+				m.unlock()
+			}
 			return m, tea.Quit
 		}
 		m.status = ""
 		return m, m.press(msg)
 	case tea.PasteMsg:
 		return m, m.paste(msg)
+	case pullStarted:
+		m.job.name = msg.name
+		m.job.n++
+		return m, m.job.listen()
+	case pullDone:
+		return m, m.pulled(msg)
+	case spinner.TickMsg:
+		if m.job != nil {
+			var cmd tea.Cmd
+			m.job.spinner, cmd = m.job.spinner.Update(msg)
+			return m, cmd
+		}
 	}
 	return m, nil
 }
@@ -814,6 +859,8 @@ func (m *model) typing() bool {
 func (m *model) press(msg tea.KeyPressMsg) tea.Cmd {
 	is := func(b key.Binding) bool { return key.Matches(msg, b) }
 	switch {
+	case m.ask != nil:
+		return m.pressPrompt(msg)
 	case m.finder != nil:
 		return m.pressFinder(msg)
 	case is(keymap.Find):
@@ -826,6 +873,9 @@ func (m *model) press(msg tea.KeyPressMsg) tea.Cmd {
 	case is(keymap.Files):
 		m.switchTo(screenFiles)
 		return nil
+	case is(keymap.Sources):
+		m.switchTo(screenSources)
+		return nil
 	case is(keymap.Help):
 		m.help.ShowAll = !m.help.ShowAll
 		m.layout()
@@ -835,6 +885,8 @@ func (m *model) press(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case m.screen == screenFiles:
 		return m.pressFiles(msg)
+	case m.screen == screenSources:
+		return m.pressSources(msg)
 	}
 	m.pressRead(msg)
 	return nil
@@ -1006,7 +1058,7 @@ func (m *model) content() string {
 	}
 	h := m.bodyHeight()
 	var header string
-	for i, name := range []string{"1 Read", "2 Files"} {
+	for i, name := range []string{"1 Read", "2 Files", "3 Sources"} {
 		if i == m.screen {
 			header += active.Render(name)
 		} else {
@@ -1016,6 +1068,10 @@ func (m *model) content() string {
 	header += "  " + bold.Render(m.name)
 	var body string
 	switch {
+	case m.ask != nil:
+		body = m.promptView(h)
+	case m.screen == screenSources && m.finder == nil:
+		body = m.sourcesView(h)
 	case m.finder != nil:
 		body = m.finderView(h)
 	case m.screen == screenFiles:
@@ -1031,7 +1087,11 @@ func (m *model) content() string {
 	default:
 		body = m.pageView(m.width, h)
 	}
-	return strings.Join([]string{pane(header, m.width, 1), body, pane(m.status, m.width, 1), m.footer()}, "\n")
+	status := m.status
+	if m.job != nil && status == "" {
+		status = m.jobLine()
+	}
+	return strings.Join([]string{pane(header, m.width, 1), body, pane(status, m.width, 1), m.footer()}, "\n")
 }
 
 func (m *model) View() tea.View {

@@ -23,6 +23,7 @@ import (
 const (
 	screenRead = iota
 	screenFiles
+	screenSources
 )
 
 const filesWidth = 40
@@ -274,6 +275,9 @@ func (m *model) showPreview() {
 
 func (m *model) switchTo(screen int) {
 	m.screen, m.over = screen, nil
+	if screen == screenSources {
+		m.loadSources()
+	}
 	if screen == screenFiles && m.files == nil {
 		m.files = m.loadFiles()
 		m.buildFiles()
