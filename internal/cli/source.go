@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,6 +36,8 @@ loremd connectors lists the source kinds. For docs with no git or markdown sourc
 the url kind reads one web page as markdown:
 
   loremd add url https://example.com/docs/ --every 4w
+
+At a terminal, leaving the target of a file or git source empty opens a picker.
 
 A person approves each host once on this machine, and nothing is requested before.
 
@@ -248,6 +251,7 @@ func askAdd(cmd *cobra.Command, args []string, every, branch *string, track, pro
 
 	targetInput := input("Target", target)
 	var described string
+	field := &targetField{Input: targetInput, kind: kind, target: target}
 	// describe checks the source kind and says in the next question what its target is.
 	describe := func(k string) error {
 		if k == described {
@@ -262,7 +266,11 @@ func askAdd(cmd *cobra.Command, args []string, every, branch *string, track, pro
 			return err
 		}
 		described = k
-		targetInput.Title("Target: " + d.Summary)
+		title := "Target: " + d.Summary
+		if !accessible() && (k == "file" || k == "git") {
+			title += " (empty: browse)"
+		}
+		targetInput.Title(title)
 		return nil
 	}
 	if len(args) < 1 {
@@ -271,7 +279,11 @@ func askAdd(cmd *cobra.Command, args []string, every, branch *string, track, pro
 		return nil, err
 	}
 	if len(args) < 2 {
-		questions = append(questions, question{field: targetInput})
+		if accessible() {
+			questions = append(questions, question{field: targetInput})
+		} else {
+			questions = append(questions, question{field: field})
+		}
 	}
 
 	var tracked string
@@ -288,7 +300,7 @@ func askAdd(cmd *cobra.Command, args []string, every, branch *string, track, pro
 		questions = append(questions, question{field: huh.NewConfirm().Title("Does it describe a proposed change, rather than what exists?").Value(proposed)})
 	}
 	if err := ask(questions...); err != nil {
-		return nil, err
+		return nil, cmp.Or(field.err, err)
 	}
 	// Going back can leave a branch typed for a target that no longer has one.
 	if tracked = strings.TrimSpace(tracked); tracked != "" && !noBranch() {
