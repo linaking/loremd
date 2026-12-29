@@ -54,7 +54,7 @@ Where the directory is decides which git repo tracks the wiki:
 - **Inside a project's repo**, such as `loremd init docs/wiki`, the project tracks it. Wiki commits land on the branch you have checked out and run the project's commit hooks. loremd stages and commits only the wiki folder (a hook may add more), and won't commit while a merge or cherry-pick is in progress.
 - **In a folder the project ignores**, the wiki is a repo of its own, and the project doesn't track it. To have the project track it later, delete the wiki's `.git` before you stop ignoring the folder, which loses the wiki's local history. Otherwise the project records only a gitlink, not the files.
 
-Two files in it are yours to edit whenever you like: `loremd.toml` holds the page kinds and their abbreviations, and `schema.md` holds the rules the LLM follows, in plain language. The defaults are fine to start with. Run `loremd commit` after you edit anything by hand.
+Two files in it are yours to edit whenever you like: `loremd.toml` holds the page kinds and their abbreviations, and `schema.md` holds the rules the LLM follows, in plain language. The defaults are fine to start with. Run `loremd commit` after you edit anything by hand. [Configuration](configuration.md#wiki-config-loremdtoml) lists every key in `loremd.toml`.
 
 ## 3. Add a source
 
@@ -128,7 +128,7 @@ loremd ingest
 loremd query "What are the three layers of an LLM wiki?"
 ```
 
-To use another agent or other flags, edit that command. It can be any shell command that reads its instructions on stdin.
+To use another agent or other flags, edit that command. It can be any shell command that reads its instructions on stdin. [Configuration](configuration.md#user-config) lists everything else in that file.
 
 Some connectors reach their source through an MCP server, which only the agent can call. In a terminal, `loremd pull` and `loremd add` run the agent for those too. It must be allowed to use the source's MCP tools: add them to `--allowedTools`, such as `--allowedTools "Bash(loremd *)" "mcp__docs__search"`, or allow them in Claude Code's own settings. If it can't finish a source, loremd names the tools the source needs, and the source stays due.
 
