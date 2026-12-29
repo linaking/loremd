@@ -84,6 +84,29 @@ func TestAddBrowsesACheckout(t *testing.T) {
 	}
 }
 
+// TestAddPickerRefusesAndCancels goes above the starting folder, picks a name that
+// can't be stored beside another, then cancels.
+func TestAddPickerRefusesAndCancels(t *testing.T) {
+	env(t)
+	dir := newWiki(t, "w")
+	src := t.TempDir()
+	for _, f := range []string{"inner/a.md", "b,c.md"} {
+		write(t, filepath.Join(src, f), f+"\n")
+	}
+	t.Chdir(filepath.Join(src, "inner"))
+
+	screen, answer, _ := startCLI(t, "add", "file", "--wiki", dir, "--once", "--proposed=false", "--yes")
+	answer("empty: browse", "\r")
+	answer("Pick files and folders", "\x7f") // up, with the cursor on inner
+	answer("b,c.md", " "+down+" \r")
+	answer("would be read as target syntax", "\x03")
+	answer("user aborted", "")
+
+	if out := mustRun(t, "sources", "--wiki", dir); strings.Contains(out, src) {
+		t.Errorf("a cancelled add left a source:\n%s\noutput:\n%q", out, screen())
+	}
+}
+
 func TestAddAsksForTextWhenAccessible(t *testing.T) {
 	env(t)
 	t.Setenv("ACCESSIBLE", "1")
