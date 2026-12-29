@@ -38,6 +38,7 @@ type Item struct {
 	Status      string // new, changed or deleted
 	Part, Parts int    // 0 unless the file is split
 	Line, End   int    // the lines to read, 1-based and inclusive; 0 for a deleted file
+	Size        int64  // the bytes to read, of the part for a split file
 }
 
 // rawFile is a raw file and how it stands against its source's ingest state.
@@ -98,11 +99,27 @@ func (w *Wiki) rawFiles(s *Source) ([]rawFile, error) {
 	return files, nil
 }
 
-// NextBatch picks what the next ingest session covers: pending files by summary page
-// name, then path, up to the batch budget. A file over the budget runs alone, and
-// one over the split threshold runs one part at a time. It stops at the first file
-// that doesn't fit, so the order never depends on sizes.
-func (w *Wiki) NextBatch() ([]Item, []Batch, error) {
+// PlannedBatch is what one ingest session covers. Batches holds its files by source.
+type PlannedBatch struct {
+	Items   []Item
+	Batches []Batch
+}
+
+// NextBatch is the first batch Plan lists, or an empty one when nothing is pending.
+func (w *Wiki) NextBatch(from string) (PlannedBatch, error) {
+	plan, err := w.Plan(from)
+	if err != nil || len(plan) == 0 {
+		return PlannedBatch{}, err
+	}
+	return plan[0], nil
+}
+
+// Plan lists the batches successive ingest sessions would open: pending files by
+// summary page name, then path, each batch up to the budget. A file over the budget
+// runs alone, and one over the split threshold runs one part at a time. A batch stops
+// at the first file that doesn't fit, so the order never depends on sizes.
+// from starts the plan at "<source>" or "<source>:<raw path>" instead of the front.
+func (w *Wiki) Plan(from string) ([]PlannedBatch, error) {
 	budget, split := w.Config.Limits.BatchBytes, w.Config.Limits.SplitBytes
 	if budget <= 0 {
 		budget = defaultBatchBytes
@@ -112,34 +129,61 @@ func (w *Wiki) NextBatch() ([]Item, []Batch, error) {
 	}
 	srcs, err := w.Sources()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	var items []Item
-	var batches []Batch
-	var total int64
-	for _, s := range srcs {
+	name, path, hasPath := strings.Cut(from, ":") // a source name has no ':'
+	if from != "" {
+		i := slices.IndexFunc(srcs, func(s *Source) bool { return strings.EqualFold(s.Name, name) })
+		if i < 0 {
+			return nil, fmt.Errorf("no source named %q", name)
+		}
+		if srcs = srcs[i:]; srcs[0].Index {
+			return nil, fmt.Errorf("%s is an index, which is never ingested", srcs[0].Name)
+		}
+	}
+	type queued struct {
+		s *Source
+		f rawFile
+	}
+	var queue []queued
+	for i, s := range srcs {
 		if s.Index {
 			continue // its links never become pages or claims
 		}
 		files, err := w.rawFiles(s)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		b := Batch{Source: s.Name, Ingested: maps.Clone(s.Ingested)}
-		if b.Ingested == nil {
-			b.Ingested = map[string]string{}
-		}
-		full := false
-		for _, f := range files {
-			if !f.pending() {
-				continue
+		if i == 0 && hasPath {
+			at := slices.IndexFunc(files, func(f rawFile) bool { return f.path == path })
+			if at < 0 {
+				return nil, fmt.Errorf("%s has no raw file %q", s.Name, path)
 			}
+			if !files[at].pending() {
+				return nil, fmt.Errorf("%s in %s isn't pending", path, s.Name)
+			}
+			files = files[at:]
+		}
+		for _, f := range files {
+			if f.pending() {
+				queue = append(queue, queued{s, f})
+			}
+		}
+		if i == 0 && from != "" && len(queue) == 0 {
+			return nil, fmt.Errorf("%s has nothing pending", s.Name)
+		}
+	}
+	var plan []PlannedBatch
+	for len(queue) > 0 {
+		var next PlannedBatch
+		var total int64
+		for len(queue) > 0 {
+			s, f := queue[0].s, queue[0].f
 			alone := f.size > budget || f.size > split
-			if len(items) > 0 && (alone || total+f.size > budget) {
-				full = true
+			if len(next.Items) > 0 && (alone || total+f.size > budget) {
 				break
 			}
-			it := Item{Source: s, Path: s.Raw + "/" + f.path, Status: "changed", Line: 1, End: f.lines}
+			it := Item{Source: s, Path: s.Raw + "/" + f.path, Status: "changed", Line: 1, End: f.lines, Size: f.size}
 			label, state := f.path, f.hash
 			switch {
 			case f.hash == "":
@@ -150,20 +194,30 @@ func (w *Wiki) NextBatch() ([]Item, []Batch, error) {
 			if f.size > split {
 				content, err := os.ReadFile(filepath.Join(w.Root, filepath.FromSlash(it.Path)))
 				if err != nil {
-					return nil, nil, err
+					return nil, err
 				}
 				parts := splitAtHeadings(string(content), int(split))
 				it.Part, it.Parts = nextPart(f, len(parts)), len(parts)
 				// A part cut inside a long line shares that line with the next part.
 				it.Line += strings.Count(strings.Join(parts[:it.Part-1], ""), "\n")
 				it.End = it.Line + strings.Count(strings.TrimSuffix(parts[it.Part-1], "\n"), "\n")
+				it.Size = int64(len(parts[it.Part-1]))
 				progress := fmt.Sprintf("#%d/%d", it.Part, it.Parts)
 				label += progress
 				if it.Part < it.Parts {
 					state += progress
 				}
 			}
-			items = append(items, it)
+			if n := len(next.Batches); n == 0 || next.Batches[n-1].Source != s.Name {
+				// Carries what earlier batches of the plan leave ingested.
+				s.Ingested = maps.Clone(s.Ingested)
+				if s.Ingested == nil {
+					s.Ingested = map[string]string{}
+				}
+				next.Batches = append(next.Batches, Batch{Source: s.Name, Ingested: s.Ingested})
+			}
+			b := &next.Batches[len(next.Batches)-1]
+			next.Items = append(next.Items, it)
 			b.Files = append(b.Files, label)
 			if f.hash == "" {
 				delete(b.Ingested, f.path)
@@ -171,19 +225,18 @@ func (w *Wiki) NextBatch() ([]Item, []Batch, error) {
 				b.Ingested[f.path] = state
 			}
 			total += f.size
+			if state != f.hash {
+				queue[0].f.state = state // its next part is still pending
+			} else {
+				queue = queue[1:]
+			}
 			if alone {
-				full = true
 				break
 			}
 		}
-		if len(b.Files) > 0 {
-			batches = append(batches, b)
-		}
-		if full {
-			break
-		}
+		plan = append(plan, next)
 	}
-	return items, batches, nil
+	return plan, nil
 }
 
 // nextPart is the 1-based part to ingest next. It starts over when the content or the

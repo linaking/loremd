@@ -49,7 +49,7 @@ No Go, or prefer the Claude Code plugin? [Getting started](docs/getting-started.
 
 - **Add a source** by describing it, such as a folder of docs in a git repo or in your own checkout of one, a command's output, a local file, or a project's Graphify report. You see exactly what it would pull in before you confirm. Follow it on an interval, or pull it once. A command, local-file, local-checkout or Graphify source runs only after you approve it on that machine, so a teammate's change or the agent can't run something you haven't seen.
 - **Keep current** with one request. It pulls whatever is due from every source. A source that fails is reported by name and retried next time, without stopping the rest.
-- **Ingest.** The LLM turns new material into pages, in bounded sessions so even a large backlog doesn't overflow its context. Each source gets one summary page that the other pages cite. Each session lands as one git commit, so you review changes the way you review code.
+- **Ingest.** The LLM turns new material into pages, in bounded sessions so even a large backlog doesn't overflow its context. `loremd ingest --plan` lists the sessions ahead, and `--from` picks where to start. Each source gets one summary page that the other pages cite. Each session lands as one git commit, so you review changes the way you review code.
 - **State what you know.** When there's no written source, record it as your own claim, with your name and the date, and mark it uncertain if it is.
 - **Track planned change.** Mark a source as proposed, such as an RFC, and its claims stay separate from what exists until you mark it shipped.
 

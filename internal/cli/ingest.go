@@ -12,7 +12,8 @@ import (
 )
 
 func ingestCmd() *cobra.Command {
-	var force, print bool
+	var force, print, plan bool
+	var from string
 	cmd := &cobra.Command{
 		Use:   "ingest",
 		Short: "Turn the next batch of pending raw sources into pages",
@@ -20,16 +21,22 @@ func ingestCmd() *cobra.Command {
 
 The agent edits the wiki's pages, then the session closes: loremd lints and commits.
 When loremd runs the agent, it closes the session itself. In print mode the agent runs
-loremd commit. An open session holds the wiki's lock. loremd commit --abort abandons it.` + agentHelp,
+loremd commit. An open session holds the wiki's lock. loremd commit --abort abandons it.
+
+--plan lists the pending batches without opening a session. --from starts the batch at
+a source's first pending file, or at one of its raw files, instead of the first one.` + agentHelp,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			w, err := resolve(cmd)
 			if err != nil {
 				return err
 			}
+			if plan {
+				return printPlan(cmd.OutOrStdout(), w)
+			}
 			// With nothing pending there's no agent to ask for. openIngest reports an error here again.
-			items, _, err := w.NextBatch()
-			command, err := agentCommand(cmd, print || err != nil || len(items) == 0)
+			next, err := w.NextBatch(from)
+			command, err := agentCommand(cmd, print || err != nil || len(next.Items) == 0)
 			if err != nil {
 				return err
 			}
@@ -37,7 +44,7 @@ loremd commit. An open session holds the wiki's lock. loremd commit --abort aban
 				return err
 			}
 			var doc strings.Builder
-			opened, err := openIngest(&doc, w)
+			opened, err := openIngest(&doc, w, from)
 			if err == nil && (!opened || command == "") {
 				_, err = io.WriteString(cmd.OutOrStdout(), doc.String())
 			}
@@ -50,8 +57,8 @@ loremd commit. An open session holds the wiki's lock. loremd commit --abort aban
 			if err := runSession(cmd, w, command, doc.String()); err != nil {
 				return err
 			}
-			items, _, err = w.NextBatch()
-			if len(items) > 0 {
+			next, err = w.NextBatch("")
+			if len(next.Items) > 0 {
 				fmt.Fprintln(cmd.OutOrStdout(), "More raw sources are pending. Run loremd ingest again for the next batch.")
 			}
 			return err
@@ -59,32 +66,77 @@ loremd commit. An open session holds the wiki's lock. loremd commit --abort aban
 	}
 	cmd.Flags().BoolVar(&print, "print", false, "print the instructions and what to read for the calling agent, even with an agent command configured")
 	cmd.Flags().BoolVar(&force, "force", false, "remove another holder's lock first, printing whose it was")
+	cmd.Flags().BoolVar(&plan, "plan", false, "list the pending batches and change nothing")
+	cmd.Flags().StringVar(&from, "from", "", "start the batch at `<source>[:<raw path>]`")
+	cmd.MarkFlagsMutuallyExclusive("plan", "from")
+	cmd.MarkFlagsMutuallyExclusive("plan", "force")
 	return cmd
+}
+
+// printPlan lists the batches successive sessions would open, with where to start each.
+func printPlan(out io.Writer, w *wiki.Wiki) error {
+	plan, err := w.Plan("")
+	if err != nil {
+		return err
+	}
+	var b strings.Builder
+	if len(plan) == 0 {
+		b.WriteString("Nothing is pending.\n")
+	}
+	for i, next := range plan {
+		first := next.Items[0]
+		// Only a split file can open two batches, and --from always takes its next pending part.
+		if i > 0 && plan[i-1].Items[0].Path == first.Path {
+			fmt.Fprintf(&b, "Batch %d: follows batch %d, the same file\n", i+1, i)
+		} else {
+			start := first.Source.Name + ":" + strings.TrimPrefix(first.Path, first.Source.Raw+"/")
+			fmt.Fprintf(&b, "Batch %d: --from %s\n", i+1, shellQuote(visible(start)))
+		}
+		items := next.Items
+		for _, batch := range next.Batches {
+			var size int64
+			var lines int
+			for _, it := range items[:len(batch.Files)] {
+				size += it.Size
+				if it.Status != "deleted" {
+					lines += it.End - it.Line + 1
+				}
+			}
+			items = items[len(batch.Files):]
+			files := visible(batch.Files[0])
+			if n := len(batch.Files); n > 1 {
+				files += " to " + visible(batch.Files[n-1])
+			}
+			fmt.Fprintf(&b, "- %s: %s (%d file(s), %d bytes, %d line(s))\n", visible(batch.Source), files, len(batch.Files), size, lines)
+		}
+	}
+	_, err = io.WriteString(out, b.String())
+	return err
 }
 
 // openIngest records the next batch in the lock and prints it. It returns false
 // when nothing is pending. The caller holds the lock.
-func openIngest(out io.Writer, w *wiki.Wiki) (bool, error) {
+func openIngest(out io.Writer, w *wiki.Wiki, from string) (bool, error) {
 	if err := w.CheckRaw(); err != nil {
 		return false, err
 	}
-	items, batch, err := w.NextBatch()
+	next, err := w.NextBatch(from)
 	if err != nil {
 		return false, err
 	}
-	if len(items) == 0 {
+	if len(next.Items) == 0 {
 		_, err := fmt.Fprintln(out, "Nothing is pending.")
 		return false, err
 	}
-	doc, err := ingestDocument(w, items)
+	doc, err := ingestDocument(w, next.Items)
 	if err != nil {
 		return false, err
 	}
 	var names []string
-	for _, b := range batch {
+	for _, b := range next.Batches {
 		names = append(names, b.Source)
 	}
-	if err := w.OpenSession(strings.Join(names, ", "), batch); err != nil {
+	if err := w.OpenSession(strings.Join(names, ", "), next.Batches); err != nil {
 		return false, err
 	}
 	_, err = io.WriteString(out, doc)

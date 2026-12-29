@@ -61,10 +61,12 @@ func agentDocument(w *wiki.Wiki, input, instructions string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	root := "'" + strings.ReplaceAll(w.Root, "'", `'\''`) + "'" // quoted for the shell
+	root := shellQuote(w.Root)
 	fill := func(doc string) string { return strings.ReplaceAll(doc, "{{wiki}}", root) }
 	return fmt.Sprintf("%s\n%s\n%s\n%s", fill(rulesDoc), schema, input, fill(instructions)), nil
 }
+
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 // calledByAgent reports whether an agent is running loremd: one loremd started
 // (runAgent sets LOREMD_AGENT), or any Claude Code session (which sets CLAUDECODE).
