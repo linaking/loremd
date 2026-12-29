@@ -104,6 +104,8 @@ Start `claude` in any directory and ask:
 
 It writes a summary page for the source and pages for what the source says, each claim with a citation, then commits. This takes a few minutes. Claude Code asks before it edits files outside the directory you started it in; allow it for the wiki.
 
+A large backlog takes several batches. Claude shows you the plan (`loremd ingest --plan`), asks which one to start with, ingests that one and records the rest as todos.
+
 `git -C ~/wiki show` is what it wrote. The wiki also opens as a vault in Obsidian.
 
 ## 5. Ask a question
@@ -127,6 +129,8 @@ Then steps 4 and 5 are:
 loremd ingest
 loremd query "What are the three layers of an LLM wiki?"
 ```
+
+Each `loremd ingest` takes one batch. `loremd ingest --plan` lists what's pending, and `--from` starts somewhere other than the front.
 
 To use another agent or other flags, edit that command. It can be any shell command that reads its instructions on stdin. [Configuration](configuration.md#user-config) lists everything else in that file.
 

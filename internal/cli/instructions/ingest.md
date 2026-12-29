@@ -11,6 +11,8 @@ Turn the batch above into pages of the wiki. Cover every file in the batch: `lor
 5. Run `loremd commit --wiki {{wiki}}`. If it reports problems, fix them and run it again. If you have no permission to run it, finish your edits and say so: the session stays open for whoever started you to commit.
 6. Tell the user what changed, and list every unresolved conflict.
 
+This session covers one batch. After `loremd commit`, report and stop. Don't start another batch, or hand one to another agent, unless the person asked.
+
 If you can't finish, run `loremd commit --abort --wiki {{wiki}}`. It leaves your edits in place and the batch pending.
 
 ## What each status means
