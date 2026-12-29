@@ -3,10 +3,29 @@
 package cli_test
 
 import (
+	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
+
+// pulled lists the files in the wiki's raw folders.
+func pulled(t *testing.T, wiki string) (names []string) {
+	t.Helper()
+	root := filepath.Join(wiki, "raw")
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() && !strings.HasPrefix(d.Name(), ".") {
+			_, name, _ := strings.Cut(filepath.ToSlash(strings.TrimPrefix(p, root+string(filepath.Separator))), "/")
+			names = append(names, name)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return names
+}
 
 // TestAddBrowsesForFiles leaves a file target empty, goes back to the prompt once,
 // then marks a folder and a file in the picker.
@@ -31,6 +50,9 @@ func TestAddBrowsesForFiles(t *testing.T) {
 	if !strings.Contains(out, src+"/{a.md,sub}") {
 		t.Errorf("sources:\n%s\noutput:\n%q", out, screen())
 	}
+	if got, want := pulled(t, dir), []string{"a.md", "sub/c.md"}; !slices.Equal(got, want) {
+		t.Errorf("pulled %q, want %q", got, want)
+	}
 }
 
 // TestAddBrowsesACheckout picks a checkout, then paths under different folders of it.
@@ -53,6 +75,9 @@ func TestAddBrowsesACheckout(t *testing.T) {
 	out := mustRun(t, "sources", "--wiki", dir)
 	if !strings.Contains(out, "//{README.md,docs/a.md}") {
 		t.Errorf("sources:\n%s\noutput:\n%q", out, screen())
+	}
+	if got, want := pulled(t, dir), []string{"README.md", "docs/a.md"}; !slices.Equal(got, want) {
+		t.Errorf("pulled %q, want %q", got, want)
 	}
 	if strings.Contains(screen(), "secret.md") {
 		t.Errorf("an ignored file was offered:\n%q", screen())
