@@ -110,6 +110,9 @@ func (w *Wiki) ReadPage(p Page, srcs []*Source) (lines []string, bodyStart int, 
 	return lines, bodyStart, claims, nil
 }
 
+// ReadFile reads a wiki-relative file, never one outside the wiki.
+func (w *Wiki) ReadFile(rel string) ([]byte, error) { return w.readInside(rel) }
+
 // readInside reads a wiki-relative file. A teammate's push can plant a symlink or
 // name a path, so nothing outside the wiki is ever opened.
 func (w *Wiki) readInside(rel string) ([]byte, error) {
