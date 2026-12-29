@@ -105,6 +105,7 @@ Ingest turns sources into pages, query asks questions against the wiki, and lint
 | Read | For |
 |---|---|
 | [Getting started](docs/getting-started.md) | Install, start a wiki, ask it a question |
+| [Configuration](docs/configuration.md) | Every key in the user config and `loremd.toml` |
 | [Writing a connector](docs/connectors.md) | Adding a new kind of source |
 | [Product](docs/product.md) | What loremd must do |
 | [Architecture](docs/architecture.md) | How it's built |
