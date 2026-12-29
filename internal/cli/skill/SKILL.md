@@ -72,11 +72,10 @@ One `loremd ingest --print` covers one batch. Do at most one batch per request.
 
 1. Run `loremd ingest --plan`.
 2. If one batch is pending, ingest it. If more are pending, show the person the plan and ask which batch to start with. Wait for the answer. A batch marked as following another can't be chosen before it.
-3. Record each batch they didn't choose as a todo on the summary page of its first source: `- [ ] Ingest from <source>:<file>`, the value after `--from`, with no counts. A split file gets one todo, so batches that follow another get none. It gets that todo even if you're about to ingest its first part, since the other parts stay pending. Skip a todo that `loremd todo` already lists. Then run `loremd commit`.
-4. Run `loremd ingest --print --from '<their choice>'`, quoted as the plan shows it, follow it, and commit. If the batch has a todo, and `loremd ingest --plan` no longer lists its file, run `loremd todo` again, since its line may have moved, then `loremd todo done <page>:<line>`.
-5. Report and stop. Start another batch only when the person asks.
+3. Run `loremd ingest --print --from '<their choice>'`, quoted as the plan shows it, follow it, and commit. Don't record the other batches anywhere, such as in todos: loremd regroups them, and `loremd ingest --plan` always lists the current ones.
+4. Report and stop. Start another batch only when the person asks.
 
-If `--from` says a file isn't pending, mark its todo done and show a fresh plan.
+If `--from` says a file isn't pending, show a fresh plan.
 
 ## Sessions
 
