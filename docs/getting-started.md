@@ -108,7 +108,7 @@ Start `claude` in any directory and ask:
 
 It writes a summary page for the source and pages for what the source says, each claim with a citation, then commits. This takes a few minutes. Claude Code asks before it edits files outside the directory you started it in; allow it for the wiki.
 
-A large backlog takes several batches. Claude shows you the plan (`loremd ingest --plan`), asks which one to start with, ingests that one and records the rest as todos.
+A large backlog takes several batches. Claude shows you the plan (`loremd ingest --plan`), asks which one to start with, and ingests that one.
 
 `git -C ~/wiki show` is what it wrote. The wiki also opens as a vault in Obsidian.
 
