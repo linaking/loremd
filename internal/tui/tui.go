@@ -83,7 +83,7 @@ var keymap = keys{
 	Outline:   bind("o", "outline", "o"),
 	Backlinks: bind("B", "backlinks", "B"),
 	Order:     bind("H", "tree by kind/parent", "H"),
-	Open:      bind("O", "open outside", "O"),
+	Open:      bind("ctrl+o", "open outside", "ctrl+o"),
 	Help:      bind("?", "all keys", "?"),
 	Quit:      bind("q", "quit", "q", "ctrl+c"),
 	Read:      bind("1", "Read screen", "1"),

@@ -255,7 +255,7 @@ func (m *model) showPreview() {
 			case err != nil:
 				add(plain, "", oneLine(err.Error()))
 			case bytes.IndexByte(b, 0) >= 0 || !utf8.Valid(b):
-				add(plain, "", fmt.Sprintf("binary file, %d bytes · O opens it outside", len(b)))
+				add(plain, "", fmt.Sprintf("binary file, %d bytes · ctrl+o opens it outside", len(b)))
 			default:
 				lines := strings.Split(strings.TrimSuffix(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n"), "\n")
 				digits := len(fmt.Sprint(len(lines)))
