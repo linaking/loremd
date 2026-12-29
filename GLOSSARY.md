@@ -67,7 +67,7 @@ Something a user adds for the **wiki** to learn from, such as one document, a pa
 _Avoid_: Input, feed, document (when a source is meant)
 
 **Raw sources**:
-The copies of **pulled** content that **pages** are **ingested** from. They're kept in the **wiki** and never edited, and only a **pull** replaces them.
+The copies of **pulled** content that **pages** are **ingested** from. They're kept in the **wiki** and never edited, and only a **pull** replaces them. A file a person drops into the **wiki**'s raw folder becomes the raw sources of a new **source**, which is never **pulled**.
 _Avoid_: Cache, snapshot, mirror
 
 **Followed source** *(new)*:

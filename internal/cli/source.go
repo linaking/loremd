@@ -664,6 +664,12 @@ func sourcesToPull(cmd *cobra.Command, w *wiki.Wiki, args []string, now time.Tim
 	}
 	var due []*wiki.Source
 	for _, s := range srcs {
+		if s.Adopted() {
+			if len(args) == 1 {
+				fmt.Fprintf(cmd.ErrOrStderr(), "%s has no connector, so there's nothing to pull.\n", visible(s.Name))
+			}
+			continue
+		}
 		isDue, err := s.Due(now)
 		if err != nil {
 			failed.add(cmd, s, err)

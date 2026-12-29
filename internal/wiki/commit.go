@@ -64,8 +64,18 @@ func (w *Wiki) commit(message string) error {
 			}
 		}
 	}
+	// A dotfile dropped into raw/ stays where it is, uncommitted. A pull's are staged already.
+	others, err := w.untracked()
+	if err != nil {
+		return err
+	}
 	if _, err := w.git("add", "--all", "--", "."); err != nil {
 		return err
+	}
+	if stray := slices.DeleteFunc(others, func(p string) bool { return !dotRaw(p) }); len(stray) > 0 {
+		if _, err := w.git(append([]string{"rm", "--cached", "-q", "--"}, stray...)...); err != nil {
+			return err
+		}
 	}
 	if prefix != "" {
 		return w.commitFolder(message)
@@ -121,9 +131,16 @@ func (w *Wiki) status(path string) (string, error) {
 	if err != nil || out == "" {
 		return "", err
 	}
-	entries := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
-	for i, e := range entries {
-		entries[i] = e[:3] + strings.TrimPrefix(e[3:], prefix)
+	var entries []string
+	for _, e := range strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") {
+		p := strings.TrimPrefix(e[3:], prefix)
+		if e[:2] == "??" && dotRaw(p) {
+			continue // never committed, so not a change
+		}
+		entries = append(entries, e[:3]+p)
+	}
+	if len(entries) == 0 {
+		return "", nil
 	}
 	return strings.Join(entries, "\x00") + "\x00", nil
 }

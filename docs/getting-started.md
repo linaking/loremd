@@ -100,6 +100,8 @@ Run `loremd connectors` to see the other source kinds.
 
 ## 4. Ingest it
 
+You can also skip `add` for something you already have as text: save the file or folder directly in `~/wiki/raw/`. The next `loremd ingest` moves it into a source of its own, named after it, and commits it. A folder becomes one source. Only UTF-8 text is accepted, dotfiles and ignored files stay where they are, and loremd never pulls such a source.
+
 Start `claude` in any directory and ask:
 
 > Ingest what's pending in my wiki.
